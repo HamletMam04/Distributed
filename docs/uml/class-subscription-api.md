@@ -1,11 +1,17 @@
 # Class Diagram — `subscription-api`
 
+> Updated in Step 2 to match the implemented code. Changes from the Step 1 design:
+> the separate `RuleChanged` application-event class was dropped (the service publishes the
+> `RuleChangedEvent` contract record itself as the in-process event); `CorrelationIdFilter` and
+> `ClockConfig` were added; the DB column is `condition_type`.
+
 | Package | Classes |
 |---|---|
 | `com.weatheralert.subscription` | `SubscriptionApiApplication` |
-| `…subscription.web` | `AlertRuleController`, `InternalCityController`, `CreateRuleRequest`, `UpdateRuleRequest`, `RuleResponse`, `GlobalExceptionHandler` |
+| `…subscription.config` | `ClockConfig` |
+| `…subscription.web` | `AlertRuleController`, `InternalCityController`, `CreateRuleRequest`, `UpdateRuleRequest`, `RuleResponse`, `GlobalExceptionHandler`, `CorrelationIdFilter` |
 | `…subscription.web.validation` | `ValidChannelTarget`, `ChannelTargetValidator`, `HasChannelTarget` |
-| `…subscription.service` | `AlertRuleService`, `RuleNotFoundException`, `RuleChanged` |
+| `…subscription.service` | `AlertRuleService`, `RuleNotFoundException` |
 | `…subscription.domain` | `AlertRule` |
 | `…subscription.persistence` | `AlertRuleRepository` |
 | `…subscription.messaging` | `RuleEventPublisher`, `RabbitConfig` |
@@ -13,6 +19,11 @@
 ```mermaid
 classDiagram
     direction TB
+
+    class CorrelationIdFilter {
+        <<Component, OncePerRequestFilter>>
+        #doFilterInternal(request, response, chain) void
+    }
 
     class AlertRuleController {
         <<RestController /api/rules>>
@@ -48,12 +59,13 @@ classDiagram
 
     class UpdateRuleRequest {
         <<record, ValidChannelTarget>>
-        +String city
-        +Condition condition
-        +Double threshold
-        +ChannelType channel
+        +String city  NotBlank
+        +Condition condition  NotNull
+        +Double threshold  NotNull
+        +ChannelType channel  NotNull
         +String channelTarget
         +Boolean active
+        +activeOrDefault() boolean
     }
 
     class RuleResponse {
@@ -78,10 +90,11 @@ classDiagram
     }
 
     class GlobalExceptionHandler {
-        <<RestControllerAdvice>>
+        <<RestControllerAdvice, ResponseEntityExceptionHandler>>
         +handleNotFound(RuleNotFoundException) ProblemDetail
-        +handleValidation(MethodArgumentNotValidException) ProblemDetail
         +handleConflict(OptimisticLockingFailureException) ProblemDetail
+        #handleMethodArgumentNotValid(...) ResponseEntity
+        #handleExceptionInternal(...) ResponseEntity
     }
 
     class AlertRuleService {
@@ -94,12 +107,7 @@ classDiagram
         +get(UUID id) AlertRule
         +update(UUID id, UpdateRuleRequest) AlertRule
         +delete(UUID id) void
-    }
-
-    class RuleChanged {
-        <<record, Spring application event>>
-        +RuleChangeType type
-        +AlertRule snapshot
+        -toEvent(AlertRule, RuleChangeType, long version) RuleChangedEvent
     }
 
     class RuleNotFoundException {
@@ -117,36 +125,40 @@ classDiagram
         -ChannelType channel
         -String channelTarget
         -boolean active
-        -long version  Version
+        -Long version  Version
         -Instant createdAt
         -Instant updatedAt
+        +update(city, condition, threshold, channel, target, active, Instant) void
         +normalizeCityKey(String)$ String
-        +applyUpdate(UpdateRuleRequest, Instant) void
     }
 
     class AlertRuleRepository {
         <<interface, Repository>>
-        +findByUserId(String) List~AlertRule~
+        +findByUserIdOrderByCreatedAtAsc(String) List~AlertRule~
         +findDistinctActiveCityKeys() List~String~
     }
     class JpaRepository {
         <<interface, Spring Data>>
     }
 
+    class RuleChangedEvent {
+        <<record, from common>>
+    }
+
     class RuleEventPublisher {
         <<Component, Publisher>>
         -RabbitTemplate rabbitTemplate
-        +on(RuleChanged) void  TransactionalEventListener AFTER_COMMIT
-        -toMessage(RuleChanged) RuleChangedEvent
+        +publish(RuleChangedEvent) void  TransactionalEventListener AFTER_COMMIT
     }
 
     class RabbitConfig {
         <<Configuration>>
         +rulesExchange() TopicExchange
-        +messageConverter() Jackson2JsonMessageConverter
-        +rabbitTemplate(ConnectionFactory) RabbitTemplate
+        +jsonMessageConverter(ObjectMapper) MessageConverter
+        +publisherFeedback() RabbitTemplateCustomizer
     }
 
+    CorrelationIdFilter ..> AlertRuleController : wraps every request
     AlertRuleController --> AlertRuleService
     AlertRuleController ..> CreateRuleRequest
     AlertRuleController ..> UpdateRuleRequest
@@ -156,23 +168,29 @@ classDiagram
     ChannelTargetValidator ..> HasChannelTarget : validates
     InternalCityController --> AlertRuleRepository
     AlertRuleService --> AlertRuleRepository
-    AlertRuleService ..> RuleChanged : publishes in-process
+    AlertRuleService ..> RuleChangedEvent : publishes in-process
     AlertRuleService ..> RuleNotFoundException : throws
     AlertRuleRepository --|> JpaRepository
     AlertRuleRepository ..> AlertRule : manages
-    RuleEventPublisher ..> RuleChanged : listens
+    RuleEventPublisher ..> RuleChangedEvent : listens, sends to RabbitMQ
     RuleEventPublisher ..> RabbitConfig : uses exchange
     GlobalExceptionHandler ..> RuleNotFoundException
 ```
 
 ## Notes
 
-- **Two-step publishing.** `AlertRuleService` publishes an *in-process* Spring event
-  `RuleChanged`. `RuleEventPublisher` receives it **only after the DB transaction commits**
-  (`@TransactionalEventListener(phase = AFTER_COMMIT)`) and only then sends to RabbitMQ.
-  So a rolled-back change is never announced.
-- **`ChannelTargetValidator` rules:** CONSOLE → target must be null/blank. WEBHOOK → must
-  parse as an absolute `http`/`https` URI. EMAIL → must match the Bean Validation e-mail format.
-  It validates an interface (`HasChannelTarget`), so one validator serves both request records.
-- `findDistinctActiveCityKeys()` is a `@Query("select distinct r.cityKey from AlertRule r where r.active = true")`.
-- `UpdateRuleRequest` fields are **required** (full replacement with PUT). `active` defaults to `true` if null.
+- **Two-step publishing.** `AlertRuleService` publishes the `RuleChangedEvent` as an
+  *in-process* Spring event. `RuleEventPublisher` receives it **only after the DB transaction
+  commits** (`@TransactionalEventListener(phase = AFTER_COMMIT)`) and only then sends it to
+  RabbitMQ. A rolled-back change is never announced.
+- **Versions in events:** create → 0, each update → +1 (JPA `@Version`, read after
+  `saveAndFlush`), delete → last version **+ 1**, so a delete is always newer than the last
+  update for the evaluator's "apply only if newer" check.
+- **`ChannelTargetValidator` rules:** CONSOLE → target must be empty. WEBHOOK → absolute
+  `http`/`https` URI with a host. EMAIL → `x@y.z` shape. The violation is attached to the
+  `channelTarget` property.
+- `findDistinctActiveCityKeys()` is a JPQL `@Query`; there is a partial index on
+  `city_key WHERE active`.
+- `UpdateRuleRequest` is a full replacement (PUT). `active` defaults to `true` if omitted.
+- Broker failure after commit is **logged, not thrown**: the user's change did succeed. This
+  is the documented dual-write limitation (architecture §13.1).

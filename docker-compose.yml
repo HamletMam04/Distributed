@@ -1,0 +1,79 @@
+# Weather Alert System: local deployment (architecture.md §10).
+#
+#   docker compose up --build      build images and start everything
+#   docker compose down -v         stop and delete containers AND database volumes
+#
+# Step 2 contains only RabbitMQ + subscription-api + its database.
+# The other services are added in their own steps, each with its own database container.
+
+name: weather-alert
+
+services:
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    environment:
+      # RabbitMQ's built-in "guest" user may only connect from localhost, i.e. NOT from other containers.
+      # So we create our own user.
+      RABBITMQ_DEFAULT_USER: weather
+      RABBITMQ_DEFAULT_PASS: weather
+    ports:
+      - "15672:15672"   # management UI → http://localhost:15672 (weather / weather)
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ---------- subscription-api and ITS OWN database (database-per-service) ----------
+  subscription-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: subscription_db
+      POSTGRES_USER: subscription
+      POSTGRES_PASSWORD: subscription
+    volumes:
+      - subscription-db-data:/var/lib/postgresql/data   # data survives `docker compose down` (not `down -v`)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U subscription -d subscription_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  subscription-api:
+    build:
+      context: .                     # whole repo: the build needs the root pom and `common`
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: subscription-api
+    environment:
+      # Override application.yml (relaxed binding: SPRING_DATASOURCE_URL → spring.datasource.url).
+      # Host names are Compose service names, resolved by Docker's internal DNS.
+      SPRING_DATASOURCE_URL: jdbc:postgresql://subscription-db:5432/subscription_db
+      SPRING_DATASOURCE_USERNAME: subscription
+      SPRING_DATASOURCE_PASSWORD: subscription
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: weather
+      SPRING_RABBITMQ_PASSWORD: weather
+    ports:
+      # TEMPORARY: published until the gateway exists. Afterwards only the gateway (8080) is published.
+      - "8081:8081"
+    depends_on:
+      # Wait until the dependencies are HEALTHY, not just started (Postgres needs a few seconds to accept connections)
+      subscription-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+volumes:
+  subscription-db-data:
+
+networks:
+  default:
+    name: weather-net

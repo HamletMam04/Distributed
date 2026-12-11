@@ -82,7 +82,7 @@ shared **only** through REST APIs or events.
 | `user_id` | varchar(100) | No auth; plain owner identifier. Indexed. |
 | `city` | varchar(100) | As typed by the user (for display). |
 | `city_key` | varchar(100) | `lower(trim(city))`. Indexed. Used for matching. |
-| `condition` | varchar(30) | Enum `Condition` stored as string. |
+| `condition_type` | varchar(30) | Enum `Condition` stored as its name. (`condition` is a reserved word in several SQL dialects.) |
 | `threshold` | double | Unit depends on condition. |
 | `channel` | varchar(10) | Enum `ChannelType`. |
 | `channel_target` | varchar(320) | URL (WEBHOOK), e-mail (EMAIL), null (CONSOLE). |
@@ -109,7 +109,7 @@ list** when subscription-api is down (FR-08). This is *not* a copy of rules — 
 | Table `rule_replica` | | Table `triggered_alert` | |
 |---|---|---|---|
 | `rule_id` PK | id from subscription-api | `alert_id` UUID PK | deterministic (§6.6) |
-| `user_id`, `city_key`, `condition`, `threshold`, `channel`, `channel_target`, `active` | copied from the event | `rule_id`, `user_id`, `city_key`, `condition`, `threshold` | |
+| `user_id`, `city_key`, `condition_type`, `threshold`, `channel`, `channel_target`, `active` | copied from the event | `rule_id`, `user_id`, `city_key`, `condition_type`, `threshold` | |
 | `source_version` | last applied `version` | `actual_value` | |
 | `currently_triggered` | boolean, edge-trigger state | `reading_message_id`, `observed_at`, `triggered_at` | |
 
@@ -272,7 +272,7 @@ RabbitMQ is **at-least-once**: after a crash or retry, a message may be delivere
 
 | Consumer | Duplicate protection |
 |---|---|
-| `RuleEventConsumer` | Applies an event only if `event.version > replica.sourceVersion`. Duplicates and stale (out-of-order) events are ignored. |
+| `RuleEventConsumer` | Applies an event only if `event.version > replica.sourceVersion`. Duplicates and stale (out-of-order) events are ignored. Versions: create = 0, each update +1, **delete = last version + 1** (so a delete is never mistaken for a stale event). |
 | `ReadingConsumer` | Edge trigger: once `currentlyTriggered = true` is committed, re-processing the same reading does not fire again. If the first attempt published the alert but the DB commit failed, the retry fires again **with the same `alertId`**, because `alertId = UUID.nameUUIDFromBytes(ruleId + ":" + readingMessageId)`. |
 | `AlertConsumer` | `notification.alert_id` is UNIQUE. If a `SENT` notification exists → skip. |
 

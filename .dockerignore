@@ -1,0 +1,8 @@
+# Files the Docker build does not need. A smaller build context means faster builds,
+# and excluding target/ guarantees the image is built from source, not from a stale local jar.
+**/target/
+.git/
+.idea/
+.vscode/
+docs/
+*.md

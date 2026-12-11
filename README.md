@@ -5,7 +5,27 @@ weather alert rules ("Berlin, temperature above 30 °C, notify my webhook"). A p
 real data from the public **Open-Meteo** API, an evaluator checks the rules, and a notifier
 delivers alerts by console, webhook or e-mail.
 
-> **Status: Step 1 — design only.** This README describes the *planned* build. No code exists yet.
+> **Status: Step 2 — foundation + subscription-api implemented.**
+> Implemented: root POM, `common`, `subscription-api`, `docker/Dockerfile`, `docker-compose.yml`
+> (RabbitMQ + subscription-db + subscription-api).
+> Still planned: gateway, weather-poller, alert-evaluator, notifier, acceptance tests.
+> Code walkthrough: [docs/steps/step-2-foundation.md](docs/steps/step-2-foundation.md).
+
+### What runs today (Step 2)
+
+```bash
+mvn verify                       # 49 unit tests; 5 integration tests (skipped automatically without Docker)
+docker compose up --build        # RabbitMQ + Postgres + subscription-api on http://localhost:8081
+
+curl -i -X POST localhost:8081/api/rules -H 'Content-Type: application/json' -d '{
+  "userId":"alice","city":"Berlin","condition":"TEMPERATURE_ABOVE",
+  "threshold":30,"channel":"CONSOLE"}'
+curl 'localhost:8081/api/rules?userId=alice'
+curl localhost:8081/internal/cities
+```
+Until the gateway exists, subscription-api is published directly on port 8081.
+The event appears on exchange `subscription.rules` (RabbitMQ UI → http://localhost:15672,
+login `weather` / `weather`). It is logged as "not routed" until alert-evaluator's queue exists.
 
 ## Documentation
 

@@ -38,7 +38,7 @@ sequenceDiagram
         C->>S: create(request)
         S->>R: save(AlertRule with cityKey = "berlin")
         R-->>S: saved (version 0)
-        S->>S: publish Spring event RuleChanged(CREATED)
+        S->>S: saveAndFlush (version 0), publish in-process RuleChangedEvent(CREATED)
         S-->>C: AlertRule
         Note over S,P: transaction COMMITS here
         P->>MQ: publish RuleChangedEvent → subscription.rules / rule.created

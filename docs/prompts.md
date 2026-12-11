@@ -61,3 +61,43 @@ Spring Cloud Gateway Server MVC. Topic exchanges with consumer-owned queues. Rul
 alert-evaluator via events, but REST `/internal/cities` for the poller. Edge-triggered alerts.
 Deterministic `alertId` + idempotent notifier. One Postgres container per service. Added
 libraries: Resilience4j, Flyway, WireMock, Awaitility, Mailpit, Actuator.
+
+---
+
+## #2 — 2026-12-10 — Push
+
+**Prompt (verbatim):**
+
+```text
+first push
+```
+
+**Result:** committed the Step 1 documents to `main` (`db42ccd`) and pushed to `origin`
+(https://github.com/HamletMam04/Distributed). First push of the repository.
+
+---
+
+## #3 — 2026-12-10 — Step 2: foundation + subscription-api
+
+**Prompt (verbatim):**
+
+```text
+start step 2
+```
+
+**Interpretation:** the brief defines only Step 1, so the assistant defined Step 2 as
+"build foundation + the first complete service". Each later step adds one service, so every
+review stays readable line by line.
+
+**Result:**
+- Root `pom.xml` (Spring Boot 3.5.16), `.gitignore`, `.dockerignore`.
+- `common` module: message records/enums, `MessagingNames`, `MessageHeaders`,
+  `AbstractMessageConsumer` (Template Method) + 15 unit tests.
+- `subscription-api`: entity, repository, service, controllers, validation, RFC 7807 errors,
+  correlation id, after-commit RabbitMQ publishing, Flyway V1 + 34 unit tests + 5 Testcontainers ITs.
+- `docker/Dockerfile` (multi-stage, `ARG MODULE`), `docker-compose.yml` (RabbitMQ,
+  subscription-db, subscription-api).
+- Walkthrough: `docs/steps/step-2-foundation.md`. Docs updated: column `condition_type`,
+  DELETED version = last + 1, subscription-api class diagram matches the code.
+- `mvn verify`: 49 unit tests pass. The 5 integration tests were skipped (no Docker on the
+  machine). `docker compose up` has not been run yet, for the same reason.

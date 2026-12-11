@@ -1,0 +1,53 @@
+# Configuration of subscription-api.
+# The values below are for running locally (`mvn spring-boot:run` with Postgres + RabbitMQ on localhost).
+# Docker Compose overrides them with environment variables. Spring maps SPRING_DATASOURCE_URL to
+# spring.datasource.url automatically ("relaxed binding"), so no ${...} placeholders are needed here.
+
+server:
+  port: 8081
+
+spring:
+  application:
+    name: subscription-api
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/subscription_db
+    username: subscription
+    password: subscription
+
+  jpa:
+    hibernate:
+      # Flyway owns the schema. Hibernate only CHECKS at start-up that entities match the tables
+      # and refuses to start if they don't. It never creates or alters tables.
+      ddl-auto: validate
+    # Off: keeping the DB session open during JSON rendering hides lazy-loading bugs and holds
+    # connections longer. All loading happens in the service's transaction.
+    open-in-view: false
+
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    # Broker acknowledges each published message (see RabbitConfig.publisherFeedback)
+    publisher-confirm-type: correlated
+    # Broker returns messages that no queue received...
+    publisher-returns: true
+    template:
+      # ...but only if the message is sent with the "mandatory" flag
+      mandatory: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      # Show DB and RabbitMQ status in /actuator/health (useful while debugging Compose)
+      show-components: always
+
+logging:
+  pattern:
+    # Default Boot pattern with the correlation id added after the level, e.g. "INFO [cid=6f1c...]"
+    level: "%5p [cid=%X{correlationId:-}]"

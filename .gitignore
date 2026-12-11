@@ -1,0 +1,13 @@
+# Maven build output
+target/
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+
+# Local environment overrides for docker compose (may contain secrets)
+.env
