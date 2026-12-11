@@ -46,7 +46,7 @@ sequenceDiagram
         GW-->>U: 201 Created
         MQ-)RC: deliver (queue alert-evaluator.rules)
         RC->>RS: apply(event)
-        RS->>RS: event.version > replica.sourceVersion ? upsert : ignore
+        RS->>RS: event.version > replica.sourceVersion ? insert/update (DELETED → tombstone) : ignore
         RC-->>MQ: ack
     end
 ```
@@ -115,12 +115,14 @@ sequenceDiagram
     EDB-->>ES: [rule 41b7: TEMPERATURE_ABOVE 30, currentlyTriggered=false]
     ES->>REG: forCondition(TEMPERATURE_ABOVE)
     REG-->>ES: TemperatureAboveEvaluator
-    ES->>ES: strategy.isMet(reading, 30.0) → 32.4 > 30 → true
+    ES->>ES: actualValue(reading) → 32.4, isMet(32.4, 30.0) → true
     alt met AND not currentlyTriggered (rising edge)
         ES->>ES: alertId = UUID.nameUUIDFromBytes(ruleId + ":" + messageId)
-        ES->>EDB: save TriggeredAlert, set currentlyTriggered = true
+        ES->>EDB: save TriggeredAlert
         ES->>AP: publish(AlertTriggeredMessage)
         AP->>MQ: weather.alerts / alert.webhook.temperature_above
+        MQ-->>AP: publisher confirm (ack), awaited inside the transaction
+        ES->>ES: markTriggered() (currentlyTriggered = true)
     else not met AND currentlyTriggered (falling edge)
         ES->>EDB: currentlyTriggered = false (re-arm)
     else no change

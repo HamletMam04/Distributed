@@ -101,3 +101,41 @@ review stays readable line by line.
   DELETED version = last + 1, subscription-api class diagram matches the code.
 - `mvn verify`: 49 unit tests pass. The 5 integration tests were skipped (no Docker on the
   machine). `docker compose up` has not been run yet, for the same reason.
+
+---
+
+## #4 — 2026-12-10 — Commit and push Step 2
+
+**Prompt (verbatim):**
+
+```text
+commit and push
+```
+
+**Result:** committed Step 2 to `main` (`9eb1d71`) and pushed to `origin`.
+
+---
+
+## #5 — 2026-12-11 — Step 3: alert-evaluator
+
+**Prompt (verbatim):**
+
+```text
+start step 3
+```
+
+**Interpretation:** the next service in the plan is alert-evaluator, the consumer of the rule
+events built in Step 2.
+
+**Result:**
+- `alert-evaluator` module: rule replica (event-carried state transfer, version check, tombstones),
+  5 condition strategies + fail-fast registry, edge-triggered evaluation, deterministic alert ids,
+  alert publishing with awaited publisher confirms, consumer-side topology with DLQs and retry,
+  `GET /api/alerts`, Flyway V1.
+- 46 unit tests + 3 Testcontainers ITs.
+- `docker-compose.yml`: `evaluator-db`, `alert-evaluator`; subscription-api now starts after it
+  (consumer-first).
+- Walkthrough: `docs/steps/step-3-alert-evaluator.md`. Docs updated: tombstones instead of deleting
+  replicas (architecture §4.3, UC-04), publish-before-commit (§6.6), retry wording (§6.5), sequence
+  diagram, evaluator class diagram matches the code.
+- `mvn verify`: 95 unit tests pass; the 8 integration tests were skipped (no Docker on the machine).

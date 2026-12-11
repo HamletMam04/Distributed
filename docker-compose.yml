@@ -3,8 +3,12 @@
 #   docker compose up --build      build images and start everything
 #   docker compose down -v         stop and delete containers AND database volumes
 #
-# Step 2 contains only RabbitMQ + subscription-api + its database.
+# Step 3 contains RabbitMQ, alert-evaluator and subscription-api, each service with its own database.
 # The other services are added in their own steps, each with its own database container.
+#
+# Start-up order is CONSUMER-FIRST (architecture.md §10): alert-evaluator declares the queue that
+# subscription-api's events go to, so subscription-api waits until alert-evaluator is healthy.
+# Otherwise the very first rule events could be published before the queue exists and be lost.
 
 name: weather-alert
 
@@ -24,6 +28,49 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+  # ---------- alert-evaluator and ITS OWN database ----------
+  evaluator-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: evaluator_db
+      POSTGRES_USER: evaluator
+      POSTGRES_PASSWORD: evaluator
+    volumes:
+      - evaluator-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evaluator -d evaluator_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  alert-evaluator:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: alert-evaluator
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://evaluator-db:5432/evaluator_db
+      SPRING_DATASOURCE_USERNAME: evaluator
+      SPRING_DATASOURCE_PASSWORD: evaluator
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: weather
+      SPRING_RABBITMQ_PASSWORD: weather
+    ports:
+      # TEMPORARY: published until the gateway exists (GET /api/alerts?userId=...).
+      - "8083:8083"
+    depends_on:
+      evaluator-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8083/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   # ---------- subscription-api and ITS OWN database (database-per-service) ----------
   subscription-db:
@@ -64,6 +111,9 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      # Consumer first: alert-evaluator's queue for rule events must exist before we publish.
+      alert-evaluator:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health"]
       interval: 10s
@@ -72,6 +122,7 @@ services:
       start_period: 20s
 
 volumes:
+  evaluator-db-data:
   subscription-db-data:
 
 networks:

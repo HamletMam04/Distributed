@@ -109,14 +109,21 @@ list** when subscription-api is down (FR-08). This is *not* a copy of rules — 
 | Table `rule_replica` | | Table `triggered_alert` | |
 |---|---|---|---|
 | `rule_id` PK | id from subscription-api | `alert_id` UUID PK | deterministic (§6.6) |
-| `user_id`, `city_key`, `condition_type`, `threshold`, `channel`, `channel_target`, `active` | copied from the event | `rule_id`, `user_id`, `city_key`, `condition_type`, `threshold` | |
-| `source_version` | last applied `version` | `actual_value` | |
-| `currently_triggered` | boolean, edge-trigger state | `reading_message_id`, `observed_at`, `triggered_at` | |
+| `user_id`, `city_key`, `condition_type`, `threshold`, `channel`, `channel_target`, `active` | copied from the event | `rule_id`, `user_id`, `city_key`, `resolved_name`, `condition_type`, `threshold` | copied at firing time |
+| `deleted` | tombstone flag (see below) | `actual_value` | |
+| `source_version` | last applied `version` | `reading_message_id`, `observed_at`, `triggered_at` | |
+| `currently_triggered` | boolean, edge-trigger state | | |
+| `updated_at` | time the last event was applied | | |
 
 The **replica** is a local read model built from `RuleChangedEvent`s (Event-Carried State
 Transfer). The evaluator never calls subscription-api per reading, so it keeps working while
 subscription-api is down. `currently_triggered` is **evaluator-only** data that
 subscription-api knows nothing about.
+
+A deleted rule is **not removed** from the replica. It becomes a *tombstone*: `deleted = true`,
+`active = false`, `source_version` = the DELETED event's version. Without it, a delayed older
+event (e.g. UPDATED v1 arriving after DELETED v2) would find no row, look like a new rule, and bring
+the deleted rule back. Cost: one small row per deleted rule.
 
 ### 4.4 notifier → `notifier_db`
 
@@ -258,7 +265,7 @@ must not query another service's database. The alert is self-contained (event-ca
 ### 6.5 Consumer guarantees, retry, dead-lettering
 - Acknowledge mode `AUTO`: Spring acks after the listener method returns normally.
 - On exception: **stateless retry interceptor**, 3 attempts, exponential back-off
-  1 s → 2 s → 4 s. Then `RejectAndDontRequeueRecoverer` rejects the message → RabbitMQ
+  (wait 1 s, then 2 s; multiplier 2, capped at 4 s). Then `RejectAndDontRequeueRecoverer` rejects the message → RabbitMQ
   dead-letters it to `weather.dlx` → `<queue>.dlq`.
 - **Why not requeue forever?** A "poison" message (for example one that cannot be
   deserialised) would loop forever and block the queue.
@@ -273,7 +280,7 @@ RabbitMQ is **at-least-once**: after a crash or retry, a message may be delivere
 | Consumer | Duplicate protection |
 |---|---|
 | `RuleEventConsumer` | Applies an event only if `event.version > replica.sourceVersion`. Duplicates and stale (out-of-order) events are ignored. Versions: create = 0, each update +1, **delete = last version + 1** (so a delete is never mistaken for a stale event). |
-| `ReadingConsumer` | Edge trigger: once `currentlyTriggered = true` is committed, re-processing the same reading does not fire again. If the first attempt published the alert but the DB commit failed, the retry fires again **with the same `alertId`**, because `alertId = UUID.nameUUIDFromBytes(ruleId + ":" + readingMessageId)`. |
+| `ReadingConsumer` | Edge trigger: once `currentlyTriggered = true` is committed, re-processing the same reading does not fire again. If the first attempt published the alert but the DB commit failed, the retry fires again **with the same `alertId`**, because `alertId = UUID.nameUUIDFromBytes(ruleId + ":" + readingMessageId)`. `AlertPublisher` publishes **inside** the evaluation transaction and waits for the broker's confirm; no confirm → exception → rollback → retry. So the possible failure is a duplicate alert (harmless), never a lost one. |
 | `AlertConsumer` | `notification.alert_id` is UNIQUE. If a `SENT` notification exists → skip. |
 
 So the pipeline is **at-least-once end to end, effectively-once at the user**.

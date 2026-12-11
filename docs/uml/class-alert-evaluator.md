@@ -1,13 +1,16 @@
 # Class Diagram — `alert-evaluator`
 
+Matches the code of Step 3 (`alert-evaluator/src/main/java/com/weatheralert/evaluator`).
+
 | Package | Classes |
 |---|---|
 | `com.weatheralert.evaluator` | `AlertEvaluatorApplication` |
-| `…evaluator.messaging` | `ReadingConsumer`, `RuleEventConsumer`, `AlertPublisher`, `RabbitTopologyConfig` |
-| `…evaluator.service` | `RuleEvaluationService`, `RuleReplicaService`, `AlertIdGenerator` |
+| `…evaluator.config` | `ClockConfig` |
+| `…evaluator.messaging` | `ReadingConsumer`, `RuleEventConsumer`, `AlertPublisher`, `AlertPublishException`, `RabbitTopologyConfig` |
+| `…evaluator.service` | `RuleEvaluationService`, `RuleReplicaService`, `AlertIdGenerator`, `EvaluationResult` |
 | `…evaluator.strategy` | `ConditionEvaluator`, `ConditionEvaluatorRegistry`, 5 concrete evaluators |
 | `…evaluator.persistence` | `RuleReplica`, `RuleReplicaRepository`, `TriggeredAlert`, `TriggeredAlertRepository` |
-| `…evaluator.web` | `AlertQueryController` |
+| `…evaluator.web` | `AlertQueryController`, `AlertResponse` |
 
 ```mermaid
 classDiagram
@@ -16,6 +19,7 @@ classDiagram
     class AbstractMessageConsumer~T~ {
         <<abstract, from common>>
         +consume(T, String) void
+        #messageId(T)* String
         #process(T)* void
         #alreadyProcessed(T) boolean
     }
@@ -23,7 +27,7 @@ classDiagram
     class ReadingConsumer {
         <<Component>>
         -RuleEvaluationService evaluation
-        +onMessage(WeatherReadingMessage, String cid) void  RabbitListener alert-evaluator.readings
+        +onMessage(WeatherReadingMessage, String cid) void
         #messageId(WeatherReadingMessage) String
         #process(WeatherReadingMessage) void
     }
@@ -31,17 +35,18 @@ classDiagram
     class RuleEventConsumer {
         <<Component>>
         -RuleReplicaService replicas
-        +onMessage(RuleChangedEvent, String cid) void  RabbitListener alert-evaluator.rules
+        +onMessage(RuleChangedEvent, String cid) void
         #messageId(RuleChangedEvent) String
-        #process(RuleChangedEvent) void
         #alreadyProcessed(RuleChangedEvent) boolean
+        #process(RuleChangedEvent) void
     }
 
     class RuleReplicaService {
         <<Service, Transactional>>
         -RuleReplicaRepository repository
-        +apply(RuleChangedEvent) void
+        -Clock clock
         +isStale(RuleChangedEvent) boolean
+        +apply(RuleChangedEvent) void
     }
 
     class RuleEvaluationService {
@@ -53,7 +58,14 @@ classDiagram
         -AlertIdGenerator ids
         -Clock clock
         +evaluate(WeatherReadingMessage) EvaluationResult
-        -fire(RuleReplica, WeatherReadingMessage, double actual) void
+        -fire(RuleReplica, WeatherReadingMessage, double) void
+    }
+
+    class EvaluationResult {
+        <<record>>
+        int rulesChecked
+        int alertsFired
+        int rearmed
     }
 
     class AlertIdGenerator {
@@ -75,15 +87,31 @@ classDiagram
 
     class ConditionEvaluatorRegistry {
         <<Component>>
-        -Map~Condition, ConditionEvaluator~ byCondition
-        +ConditionEvaluatorRegistry(List~ConditionEvaluator~)
+        -Map byCondition
+        +ConditionEvaluatorRegistry(List evaluators)
         +forCondition(Condition) ConditionEvaluator
     }
 
     class AlertPublisher {
         <<Component, Publisher>>
         -RabbitTemplate rabbitTemplate
+        -Duration confirmTimeout
         +publish(AlertTriggeredMessage) void
+    }
+
+    class AlertPublishException {
+        <<RuntimeException>>
+    }
+
+    class RabbitTopologyConfig {
+        <<Configuration>>
+        +deadLetterExchange() Declarables
+        +rulesTopology() Declarables
+        +readingsTopology() Declarables
+        +alertsExchange() TopicExchange
+        +jsonMessageConverter(ObjectMapper) MessageConverter
+        +messageRecoverer() MessageRecoverer
+        +returnsLogger() RabbitTemplateCustomizer
     }
 
     class RuleReplica {
@@ -96,9 +124,13 @@ classDiagram
         -ChannelType channel
         -String channelTarget
         -boolean active
+        -boolean deleted
         -long sourceVersion
         -boolean currentlyTriggered
-        +applyEvent(RuleChangedEvent) void
+        -Instant updatedAt
+        +fromEvent(RuleChangedEvent, Instant) RuleReplica
+        +applyEvent(RuleChangedEvent, Instant) void
+        +isStale(long version) boolean
         +markTriggered() void
         +rearm() void
     }
@@ -109,27 +141,33 @@ classDiagram
         -UUID ruleId
         -String userId
         -String cityKey
+        -String resolvedName
         -Condition condition
         -double threshold
         -double actualValue
         -UUID readingMessageId
         -Instant observedAt
         -Instant triggeredAt
-        +toMessage(RuleReplica, String resolvedName) AlertTriggeredMessage
+        +TriggeredAlert(UUID, RuleReplica, WeatherReadingMessage, double, Instant)
+        +toMessage(RuleReplica) AlertTriggeredMessage
     }
 
     class RuleReplicaRepository {
         <<interface, Repository>>
-        +findByCityKeyAndActiveTrue(String) List~RuleReplica~
+        +findByCityKeyAndActiveTrue(String) List
     }
     class TriggeredAlertRepository {
         <<interface, Repository>>
-        +findByUserIdOrderByTriggeredAtDesc(String) List~TriggeredAlert~
+        +findByUserIdOrderByTriggeredAtDesc(String) List
     }
 
     class AlertQueryController {
         <<RestController /api/alerts>>
-        +byUser(String userId) List~TriggeredAlert~
+        +byUser(String userId) List
+    }
+    class AlertResponse {
+        <<record>>
+        +from(TriggeredAlert) AlertResponse
     }
 
     ReadingConsumer --|> AbstractMessageConsumer
@@ -143,6 +181,8 @@ classDiagram
     RuleEvaluationService --> ConditionEvaluatorRegistry
     RuleEvaluationService --> AlertPublisher
     RuleEvaluationService --> AlertIdGenerator
+    RuleEvaluationService ..> EvaluationResult
+    AlertPublisher ..> AlertPublishException
 
     ConditionEvaluatorRegistry o-- "5" ConditionEvaluator
     TemperatureAboveEvaluator ..|> ConditionEvaluator
@@ -154,6 +194,7 @@ classDiagram
     RuleReplicaRepository ..> RuleReplica
     TriggeredAlertRepository ..> TriggeredAlert
     AlertQueryController --> TriggeredAlertRepository
+    AlertQueryController ..> AlertResponse
 ```
 
 ## Notes
@@ -164,15 +205,20 @@ classDiagram
   does not fire. Unit tests cover the boundary.
 - **Registry fails fast.** Its constructor receives all `ConditionEvaluator` beans from
   Spring and builds an `EnumMap`. If any `Condition` value has no evaluator, or two evaluators
-  claim the same one, the application **refuses to start**. A forgotten strategy is found at
-  start-up, not at 3 a.m.
+  claim the same one, the application **refuses to start**.
 - **Edge-trigger logic in `RuleEvaluationService.evaluate`:**
-  `met && !replica.currentlyTriggered` → `fire(...)` + `markTriggered()`.
-  `!met && replica.currentlyTriggered` → `rearm()`. Otherwise nothing.
+  `met && !currentlyTriggered` → `fire(...)` + `markTriggered()`.
+  `!met && currentlyTriggered` → `rearm()`. Otherwise nothing.
+- **`fire` = save `TriggeredAlert` + `AlertPublisher.publish`**, inside the same transaction.
+  The publisher waits for the broker's confirm and throws `AlertPublishException` without one, so
+  the transaction rolls back and the reading is retried (a duplicate, never a lost alert).
 - `AlertIdGenerator.alertId` = `UUID.nameUUIDFromBytes((ruleId + ":" + readingId).getBytes(UTF_8))`.
-  Same input, same id. This is the key to harmless duplicates (architecture §6.6).
-- `RuleEventConsumer.alreadyProcessed` → `replicaService.isStale(event)`
-  (`event.version <= replica.sourceVersion`).
+  Same input, same id (architecture §6.6).
+- `RuleEventConsumer.alreadyProcessed` → `RuleReplicaService.isStale(event)`
+  (`event.version <= replica.sourceVersion`). `apply` checks again, so it is correct on its own.
 - `RuleReplica.applyEvent` resets `currentlyTriggered` when `cityKey`, `condition` or
-  `threshold` changed (a changed rule is effectively a new rule).
-- `EvaluationResult` (record: `rulesChecked`, `alertsFired`, `rearmed`) is returned for logging and tests.
+  `threshold` changed, or when the rule was switched back on. A channel-only change keeps it.
+- **DELETED → tombstone:** `deleted = true`, `active = false`, version kept. A late older event
+  is then recognised as stale instead of re-creating the rule (architecture §4.3).
+- `AlertQueryController` returns `AlertResponse` records, not entities, so the API shape is
+  independent of the table.

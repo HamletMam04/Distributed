@@ -5,27 +5,31 @@ weather alert rules ("Berlin, temperature above 30 °C, notify my webhook"). A p
 real data from the public **Open-Meteo** API, an evaluator checks the rules, and a notifier
 delivers alerts by console, webhook or e-mail.
 
-> **Status: Step 2 — foundation + subscription-api implemented.**
-> Implemented: root POM, `common`, `subscription-api`, `docker/Dockerfile`, `docker-compose.yml`
-> (RabbitMQ + subscription-db + subscription-api).
-> Still planned: gateway, weather-poller, alert-evaluator, notifier, acceptance tests.
-> Code walkthrough: [docs/steps/step-2-foundation.md](docs/steps/step-2-foundation.md).
+> **Status: Step 3 — alert-evaluator implemented.**
+> Implemented: root POM, `common`, `subscription-api`, `alert-evaluator`, `docker/Dockerfile`,
+> `docker-compose.yml` (RabbitMQ + subscription-api + alert-evaluator, each with its own Postgres).
+> Still planned: weather-poller, notifier, gateway, acceptance tests.
+> Code walkthroughs: [Step 2](docs/steps/step-2-foundation.md), [Step 3](docs/steps/step-3-alert-evaluator.md).
 
-### What runs today (Step 2)
+### What runs today (Step 3)
 
 ```bash
-mvn verify                       # 49 unit tests; 5 integration tests (skipped automatically without Docker)
-docker compose up --build        # RabbitMQ + Postgres + subscription-api on http://localhost:8081
+mvn verify                       # 95 unit tests; 8 integration tests (skipped automatically without Docker)
+docker compose up --build        # RabbitMQ, subscription-api (:8081), alert-evaluator (:8083), 2 Postgres
 
 curl -i -X POST localhost:8081/api/rules -H 'Content-Type: application/json' -d '{
   "userId":"alice","city":"Berlin","condition":"TEMPERATURE_ABOVE",
   "threshold":30,"channel":"CONSOLE"}'
 curl 'localhost:8081/api/rules?userId=alice'
-curl localhost:8081/internal/cities
+curl 'localhost:8083/api/alerts?userId=alice'
 ```
-Until the gateway exists, subscription-api is published directly on port 8081.
-The event appears on exchange `subscription.rules` (RabbitMQ UI → http://localhost:15672,
-login `weather` / `weather`). It is logged as "not routed" until alert-evaluator's queue exists.
+Until the gateway exists, both services are published directly (8081, 8083).
+The rule event now reaches queue `alert-evaluator.rules`, and the evaluator stores a replica.
+Until the weather-poller exists, a reading can be published by hand in the RabbitMQ UI
+(http://localhost:15672, login `weather` / `weather`): exchange `weather.readings`, routing key
+`reading.berlin`, property `content_type = application/json`, payload for example
+`{"messageId":"6f1c0000-0000-0000-0000-000000000001","cityKey":"berlin","resolvedName":"Berlin","latitude":52.52,"longitude":13.41,"temperatureC":32.4,"windSpeedKmh":10,"precipitationMm":0,"humidityPct":40,"observedAt":"2026-07-14T13:00:00Z","polledAt":"2026-07-14T13:04:00Z"}`.
+The alert is then listed by `GET /api/alerts`. It is logged as "not routed" until the notifier's queue exists.
 
 ## Documentation
 

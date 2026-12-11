@@ -29,6 +29,7 @@
     <modules>
         <module>common</module>
         <module>subscription-api</module>
+        <module>alert-evaluator</module>
     </modules>
 
     <properties>

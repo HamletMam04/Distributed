@@ -110,7 +110,8 @@ it and the city disappears from the poll list if no other rule uses it.
 | **Trigger** | `DELETE /api/rules/{id}` |
 
 **Main flow** Rule deleted → after commit `RuleChangedEvent(DELETED)` (`rule.deleted`) →
-**204 No Content** → evaluator deletes the replica. History (alerts, notifications) is kept.
+**204 No Content** → evaluator turns the replica into an inactive *tombstone* (so a late, older
+event cannot bring the rule back). History (alerts, notifications) is kept.
 **Alternative** Unknown id → 404.
 
 ---
