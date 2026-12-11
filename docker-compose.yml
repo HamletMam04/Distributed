@@ -3,12 +3,15 @@
 #   docker compose up --build      build images and start everything
 #   docker compose down -v         stop and delete containers AND database volumes
 #
-# Step 5 contains RabbitMQ, Mailpit and four services (notifier, alert-evaluator, subscription-api,
-# weather-poller), each with its own database. Only the gateway is still missing.
+# The complete system: RabbitMQ, Mailpit, the gateway and four services (notifier, alert-evaluator,
+# subscription-api, weather-poller), each service with its own database.
+#
+# Published to the host: ONLY the gateway (http://localhost:8080) for the APIs, plus the web UIs of
+# RabbitMQ (15672) and Mailpit (8025). The services themselves are reachable only inside the Docker network.
 # The other services are added in their own steps, each with its own database container.
 #
 # Start-up order is CONSUMER-FIRST (architecture.md §10): notifier → alert-evaluator → subscription-api →
-# weather-poller. Each consumer declares its own queue, so a producer waits until its consumer is healthy.
+# weather-poller → gateway. Each consumer declares its own queue, so a producer waits until its consumer is healthy.
 # Otherwise the very first messages could be published before the queue exists and be lost.
 
 name: weather-alert
@@ -66,9 +69,6 @@ services:
       SPRING_RABBITMQ_PASSWORD: weather
       SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: 1025
-    ports:
-      # TEMPORARY: published until the gateway exists (GET /api/notifications?userId=...).
-      - "8084:8084"
     depends_on:
       notifier-db:
         condition: service_healthy
@@ -112,9 +112,6 @@ services:
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_USERNAME: weather
       SPRING_RABBITMQ_PASSWORD: weather
-    ports:
-      # TEMPORARY: published until the gateway exists (GET /api/alerts?userId=...).
-      - "8083:8083"
     depends_on:
       evaluator-db:
         condition: service_healthy
@@ -160,9 +157,6 @@ services:
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_USERNAME: weather
       SPRING_RABBITMQ_PASSWORD: weather
-    ports:
-      # TEMPORARY: published until the gateway exists. Afterwards only the gateway (8080) is published.
-      - "8081:8081"
     depends_on:
       # Wait until the dependencies are HEALTHY, not just started (Postgres needs a few seconds to accept connections)
       subscription-db:
@@ -211,9 +205,6 @@ services:
       POLLER_SUBSCRIPTIONAPI_BASEURL: http://subscription-api:8081
       # Poll every 10 minutes (Open-Meteo fair use). For a demo, e.g. `POLLER_INTERVAL=PT1M docker compose up`.
       POLLER_INTERVAL: ${POLLER_INTERVAL:-PT10M}
-    ports:
-      # TEMPORARY: published until the gateway exists (GET /api/readings/latest?city=...).
-      - "8082:8082"
     depends_on:
       poller-db:
         condition: service_healthy
@@ -231,6 +222,37 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+
+  # ---------- gateway: the single entry point ----------
+  gateway:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: gateway
+    environment:
+      # gateway.services.subscription-api etc. (dashes are dropped in environment variable names)
+      GATEWAY_SERVICES_SUBSCRIPTIONAPI: http://subscription-api:8081
+      GATEWAY_SERVICES_WEATHERPOLLER: http://weather-poller:8082
+      GATEWAY_SERVICES_ALERTEVALUATOR: http://alert-evaluator:8083
+      GATEWAY_SERVICES_NOTIFIER: http://notifier:8084
+    ports:
+      - "8080:8080"   # the ONLY API port on the host
+    depends_on:
+      subscription-api:
+        condition: service_healthy
+      weather-poller:
+        condition: service_healthy
+      alert-evaluator:
+        condition: service_healthy
+      notifier:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
 
 volumes:
   evaluator-db-data:

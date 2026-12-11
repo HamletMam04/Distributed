@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.weatheralert</groupId>
+        <artifactId>weather-alert-system</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>gateway</artifactId>
+    <name>gateway</name>
+    <description>API Gateway: single entry point (port 8080), routes /api/** to the services, adds correlation ids</description>
+
+    <properties>
+        <!-- The Spring Cloud release train that matches Spring Boot 3.5 (checked on Maven Central). -->
+        <spring-cloud.version>2025.0.3</spring-cloud.version>
+    </properties>
+
+    <!--
+      Spring Cloud's BOM is imported HERE, not in the root POM: only the gateway uses Spring Cloud, so the
+      BOM cannot change a library version in any other service.
+    -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- Only for the MessageHeaders constants (X-Correlation-Id). common has no other dependencies. -->
+        <dependency>
+            <groupId>com.weatheralert</groupId>
+            <artifactId>common</artifactId>
+        </dependency>
+        <!--
+          Spring Cloud Gateway "Server MVC": the servlet-based gateway (runs on Tomcat like our services,
+          routes defined as Java RouterFunctions). Since Spring Cloud 2025.0 the starter has this name.
+          The reactive variant (WebFlux) would mean a second programming model for one small service.
+        -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-gateway-server-webmvc</artifactId>
+        </dependency>
+        <!-- /actuator/health for the Docker health check -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!-- ===== Tests ===== -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Plays all four downstream services. No Docker needed. -->
+        <dependency>
+            <groupId>org.wiremock</groupId>
+            <artifactId>wiremock-standalone</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

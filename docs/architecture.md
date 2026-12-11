@@ -302,6 +302,13 @@ narrow crash window in the notifier (§13, item 9).
 Target URLs come from configuration (`gateway.services.*`), so the same image works in
 Compose, in tests and locally.
 
+- A service that cannot be reached (down, restarting, timeout) → **503** `application/problem+json`
+  with the `correlationId`, instead of a bare 500. Internal host names are not revealed.
+- The gateway calls the services over plain **HTTP/1.1** (`spring.http.client.factory: simple`).
+  The default JDK client first tries an HTTP/2 upgrade, which some servers mishandle; inside our own
+  network HTTP/2 brings nothing.
+- Status, headers (e.g. the relative `Location`) and bodies of the services pass through unchanged.
+
 ### 7.2 subscription-api
 
 | Method & path | Body | Success | Errors |

@@ -228,3 +228,48 @@ alert-evaluator publishes.
   sequence diagram, architecture §6.6 and §13 (SSRF, at-least-once crash window).
 - `mvn verify`: 162 unit tests pass; the 13 integration tests were skipped (no Docker on the machine).
 
+---
+
+## #11 — 2026-12-11 — Commit and push Step 5
+
+**Prompt (verbatim):**
+
+```text
+commit and push
+```
+
+**Result:** committed Step 5 to `main` (`b0811f7`) and pushed to `origin`.
+
+---
+
+## #12 — 2026-12-11 — Question: what is left?
+
+**Prompt (verbatim):**
+
+```text
+what else is left?
+```
+
+**Result:** answer in the chat (no files changed): Step 6 gateway, Step 7 Cucumber acceptance tests
+(last unmet hard requirement), a first real run with Docker, and final polish.
+
+---
+
+## #13 — 2026-12-11 — Step 6: gateway
+
+**Prompt (verbatim):**
+
+```text
+start step 6
+```
+
+**Result:**
+- `gateway` module: Spring Cloud Gateway Server MVC (Spring Cloud 2025.0.3, BOM in this module only),
+  routing table in Java, correlation-id before/after filters, 503 problem+json for unreachable services,
+  `/internal/**` not routed, HTTP/1.1 client with timeouts.
+- 8 tests against 4 WireMock servers (real HTTP, run without Docker). Two problems found and fixed by
+  them: HTTP/2 upgrade breaking POST forwarding; read-only headers on the gateway's own error answer.
+- `docker-compose.yml`: `gateway` on 8080; the temporary ports 8081–8084 removed.
+- Walkthrough: `docs/steps/step-6-gateway.md`. Docs updated: gateway class diagram, architecture §7.1, README demo.
+- `mvn verify`: 170 unit tests pass; the 13 integration tests were skipped (no Docker on the machine).
+

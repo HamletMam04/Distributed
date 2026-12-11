@@ -32,6 +32,7 @@
         <module>alert-evaluator</module>
         <module>weather-poller</module>
         <module>notifier</module>
+        <module>gateway</module>
     </modules>
 
     <properties>

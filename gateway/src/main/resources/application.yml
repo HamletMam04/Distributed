@@ -1,0 +1,38 @@
+# Configuration of the gateway. Defaults are for running everything locally on the host; Docker Compose
+# overrides the URLs with Docker DNS names (GATEWAY_SERVICES_SUBSCRIPTIONAPI → gateway.services.subscription-api).
+
+server:
+  port: 8080
+
+spring:
+  application:
+    name: gateway
+  mvc:
+    problemdetails:
+      enabled: true   # 404 for unknown paths (e.g. /internal/cities) as problem+json
+  http:
+    client:
+      # The client the gateway uses to call the services. "simple" = the JDK's HttpURLConnection, HTTP/1.1 only.
+      # The default (JDK HttpClient) first tries to upgrade a plain-text connection to HTTP/2 ("h2c"). Servers
+      # differ in how they handle that upgrade; one in the tests answered a POST with a cancelled stream.
+      # Inside our own network HTTP/2 brings nothing, so we use plain, predictable HTTP/1.1.
+      factory: simple
+      connect-timeout: 2s
+      read-timeout: 10s
+
+gateway:
+  services:
+    subscription-api: http://localhost:8081
+    weather-poller: http://localhost:8082
+    alert-evaluator: http://localhost:8083
+    notifier: http://localhost:8084
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  pattern:
+    level: "%5p"

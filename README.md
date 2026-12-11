@@ -5,30 +5,45 @@ weather alert rules ("Berlin, temperature above 30 °C, notify my webhook"). A p
 real data from the public **Open-Meteo** API, an evaluator checks the rules, and a notifier
 delivers alerts by console, webhook or e-mail.
 
-> **Status: Step 5 — notifier implemented. The whole pipeline runs: rule → reading → alert → notification.**
-> Implemented: root POM, `common`, `subscription-api`, `weather-poller`, `alert-evaluator`, `notifier`,
-> `docker/Dockerfile`, `docker-compose.yml` (RabbitMQ, Mailpit, four services, each with its own Postgres).
-> Still planned: gateway, acceptance tests.
+> **Status: Step 6 — gateway implemented. The complete system runs behind one entry point, http://localhost:8080.**
+> Implemented: root POM, `common`, `gateway`, `subscription-api`, `weather-poller`, `alert-evaluator`,
+> `notifier`, `docker/Dockerfile`, `docker-compose.yml`.
+> Still planned: Cucumber acceptance tests (Step 7).
 > Code walkthroughs: [Step 2](docs/steps/step-2-foundation.md), [Step 3](docs/steps/step-3-alert-evaluator.md),
-> [Step 4](docs/steps/step-4-weather-poller.md), [Step 5](docs/steps/step-5-notifier.md).
+> [Step 4](docs/steps/step-4-weather-poller.md), [Step 5](docs/steps/step-5-notifier.md),
+> [Step 6](docs/steps/step-6-gateway.md).
 
-### What runs today (Step 5)
+### Run it
 
 ```bash
-mvn verify                       # 162 unit tests; 13 integration tests (skipped automatically without Docker)
+mvn verify                       # 170 unit tests; 13 integration tests (skipped automatically without Docker)
 POLLER_INTERVAL=PT1M docker compose up --build   # poll every minute for a demo (default PT10M)
+```
 
-# A rule that fires on the next real reading (-50 °C), notified by e-mail:
-curl -i -X POST localhost:8081/api/rules -H 'Content-Type: application/json' -d '{
+| URL | What |
+|---|---|
+| http://localhost:8080 | **The API** (gateway). The only API port on the host. |
+| http://localhost:8025 | Mailpit: e-mails sent by the notifier |
+| http://localhost:15672 | RabbitMQ UI (login `weather` / `weather`): exchanges, queues, DLQs |
+
+### Demo
+
+```bash
+# 1. A rule that fires on the next real reading (-50 °C), notified by e-mail:
+curl -i -X POST localhost:8080/api/rules -H 'Content-Type: application/json' -d '{
   "userId":"alice","city":"Berlin","condition":"TEMPERATURE_ABOVE",
   "threshold":-50,"channel":"EMAIL","channelTarget":"alice@example.org"}'
+#    → 201, Location: /api/rules/{id}, X-Correlation-Id: <id>
 
-curl 'localhost:8082/api/readings/latest?city=Berlin'    # after the next poll cycle
-curl 'localhost:8083/api/alerts?userId=alice'
-curl 'localhost:8084/api/notifications?userId=alice'
+# 2. After the next poll cycle (≤ 1 minute with POLLER_INTERVAL=PT1M):
+curl 'localhost:8080/api/readings/latest?city=Berlin'
+curl 'localhost:8080/api/alerts?userId=alice'
+curl 'localhost:8080/api/notifications?userId=alice'
+#    → the e-mail is in Mailpit: http://localhost:8025
+
+# 3. Internal endpoints are not reachable from outside:
+curl -i localhost:8080/internal/cities      # → 404
 ```
-Then open the e-mail in Mailpit: http://localhost:8025. RabbitMQ UI: http://localhost:15672 (`weather` / `weather`).
-Until the gateway exists, the services are published directly (8081–8084).
 
 ## Documentation
 
