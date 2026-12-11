@@ -284,7 +284,8 @@ RabbitMQ is **at-least-once**: after a crash or retry, a message may be delivere
 | `ReadingConsumer` | Edge trigger: once `currentlyTriggered = true` is committed, re-processing the same reading does not fire again. If the first attempt published the alert but the DB commit failed, the retry fires again **with the same `alertId`**, because `alertId = UUID.nameUUIDFromBytes(ruleId + ":" + readingMessageId)`. `AlertPublisher` publishes **inside** the evaluation transaction and waits for the broker's confirm; no confirm → exception → rollback → retry. So the possible failure is a duplicate alert (harmless), never a lost one. |
 | `AlertConsumer` | `notification.alert_id` is UNIQUE. If a `SENT` notification exists → skip. |
 
-So the pipeline is **at-least-once end to end, effectively-once at the user**.
+So the pipeline is **at-least-once end to end, effectively-once at the user**, except for one
+narrow crash window in the notifier (§13, item 9).
 
 ## 7. REST APIs
 
@@ -430,3 +431,9 @@ Awaitility, Mailpit, Spring Boot Actuator. Each is small and justified above.
    reduce API usage, at the cost of per-city fault isolation.
 7. **No retention policy.** `weather_reading` (poller) and `triggered_alert` (evaluator) grow
    forever (about 7 200 readings/day for 50 cities). *Fix:* a scheduled cleanup of rows older than N days.
+8. **Webhook targets are not restricted (SSRF).** A user could register an internal URL
+   (e.g. `http://subscription-api:8081/...`) and the notifier would POST to it from inside the
+   network. *Fix:* allow-list of hosts, or block private address ranges before sending.
+9. **Delivery is at-least-once at the receiver.** If the notifier dies after `send` but before
+   saving `SENT`, the alert is sent again on redelivery. Closing that gap would need a transaction
+   with the external receiver. Receivers can de-duplicate by `alert.alertId`.

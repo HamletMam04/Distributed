@@ -179,3 +179,52 @@ that alert-evaluator (Step 3) consumes.
   match the code, architecture §4.2 and §8, sequence-diagram note.
 - `mvn verify`: 137 unit tests pass; the 10 integration tests were skipped (no Docker on the machine).
 
+---
+
+## #8 — 2026-12-11 — Commit and push Step 4
+
+**Prompt (verbatim):**
+
+```text
+commit and push
+```
+
+**Result:** committed Step 4 to `main` (`b29d015`) and pushed to `origin`.
+
+---
+
+## #9 — 2026-12-11 — Question: what is the application about?
+
+**Prompt (verbatim):**
+
+```text
+what is this application even about?
+```
+
+**Result:** explanation in the chat (no files changed): purpose for the user, the services and how they
+talk, and why the brief's requirements lead to this split.
+
+---
+
+## #10 — 2026-12-11 — Step 5: notifier
+
+**Prompt (verbatim):**
+
+```text
+start step 5
+```
+
+**Interpretation:** the next service in the plan is the notifier, the consumer of the alerts that
+alert-evaluator publishes.
+
+**Result:**
+- `notifier` module: idempotent alert consumer (alertId UNIQUE, skip if SENT), channel factory
+  (Factory) with console / webhook / e-mail channels, formatter, delivery bookkeeping (SENT/FAILED,
+  attempts, last error), retry + DLQ, `GET /api/notifications`, Flyway V1.
+- 25 unit tests (webhook tests against WireMock) + 3 Testcontainers ITs.
+- `docker-compose.yml`: `notifier-db`, `mailpit`, `notifier`; alert-evaluator now waits for the notifier
+  (consumer-first chain complete).
+- Walkthrough: `docs/steps/step-5-notifier.md`. Docs updated: notifier class diagram matches the code,
+  sequence diagram, architecture §6.6 and §13 (SSRF, at-least-once crash window).
+- `mvn verify`: 162 unit tests pass; the 13 integration tests were skipped (no Docker on the machine).
+

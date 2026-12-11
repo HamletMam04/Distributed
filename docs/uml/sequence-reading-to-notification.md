@@ -137,11 +137,12 @@ sequenceDiagram
         AC-->>MQ: ack (skip)
     else new alert
         AC->>NS: deliver(alert)
+        NS->>NDB: findByAlertId (row of an earlier failed attempt?)
+        NS->>NS: NotificationMessageFormatter.format(alert), attempts++
         NS->>F: create(WEBHOOK, "http://.../hook")
-        F-->>NS: new WebhookNotificationChannel(restClient, uri)
-        NS->>NS: NotificationMessageFormatter.format(alert)
+        F-->>NS: new WebhookNotificationChannel(sharedRestClient, uri)
         NS->>CH: send(content)
-        CH->>H: POST alert JSON
+        CH->>H: POST {subject, body, alert}
         H-->>CH: 200 OK
         NS->>NDB: save notification (status SENT)
         AC-->>MQ: ack
@@ -177,7 +178,7 @@ sequenceDiagram
     rect rgb(255,248,230)
     Note over MQ,DLQ: B) Webhook failure → dead-letter
     MQ-)AC: deliver alert
-    loop Spring AMQP retry: 3 attempts, 1s → 2s → 4s
+    loop Spring AMQP retry: 3 attempts (wait 1s, then 2s), each saved as FAILED with attempts++
         AC->>CH: send
         CH->>H: POST
         H-->>CH: 500 / timeout

@@ -5,28 +5,30 @@ weather alert rules ("Berlin, temperature above 30 °C, notify my webhook"). A p
 real data from the public **Open-Meteo** API, an evaluator checks the rules, and a notifier
 delivers alerts by console, webhook or e-mail.
 
-> **Status: Step 4 — weather-poller implemented.**
-> Implemented: root POM, `common`, `subscription-api`, `alert-evaluator`, `weather-poller`,
-> `docker/Dockerfile`, `docker-compose.yml` (RabbitMQ + three services, each with its own Postgres).
-> Still planned: notifier, gateway, acceptance tests.
+> **Status: Step 5 — notifier implemented. The whole pipeline runs: rule → reading → alert → notification.**
+> Implemented: root POM, `common`, `subscription-api`, `weather-poller`, `alert-evaluator`, `notifier`,
+> `docker/Dockerfile`, `docker-compose.yml` (RabbitMQ, Mailpit, four services, each with its own Postgres).
+> Still planned: gateway, acceptance tests.
 > Code walkthroughs: [Step 2](docs/steps/step-2-foundation.md), [Step 3](docs/steps/step-3-alert-evaluator.md),
-> [Step 4](docs/steps/step-4-weather-poller.md).
+> [Step 4](docs/steps/step-4-weather-poller.md), [Step 5](docs/steps/step-5-notifier.md).
 
-### What runs today (Step 4)
+### What runs today (Step 5)
 
 ```bash
-mvn verify                       # 137 unit tests; 10 integration tests (skipped automatically without Docker)
+mvn verify                       # 162 unit tests; 13 integration tests (skipped automatically without Docker)
 POLLER_INTERVAL=PT1M docker compose up --build   # poll every minute for a demo (default PT10M)
 
+# A rule that fires on the next real reading (-50 °C), notified by e-mail:
 curl -i -X POST localhost:8081/api/rules -H 'Content-Type: application/json' -d '{
   "userId":"alice","city":"Berlin","condition":"TEMPERATURE_ABOVE",
-  "threshold":-50,"channel":"CONSOLE"}'                  # -50 °C: fires on the next real reading
+  "threshold":-50,"channel":"EMAIL","channelTarget":"alice@example.org"}'
+
 curl 'localhost:8082/api/readings/latest?city=Berlin'    # after the next poll cycle
 curl 'localhost:8083/api/alerts?userId=alice'
+curl 'localhost:8084/api/notifications?userId=alice'
 ```
-Until the gateway exists, the services are published directly (8081, 8082, 8083).
-The poller calls the real Open-Meteo API. The alert is logged as "not routed" until the notifier exists.
-RabbitMQ UI: http://localhost:15672 (login `weather` / `weather`).
+Then open the e-mail in Mailpit: http://localhost:8025. RabbitMQ UI: http://localhost:15672 (`weather` / `weather`).
+Until the gateway exists, the services are published directly (8081–8084).
 
 ## Documentation
 

@@ -1,0 +1,75 @@
+# Configuration of notifier. Values are for running locally; Docker Compose overrides them with
+# environment variables (SPRING_MAIL_HOST → spring.mail.host, NOTIFIER_MAILFROM → notifier.mail-from, ...).
+
+server:
+  port: 8084
+
+spring:
+  application:
+    name: notifier
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/notifier_db
+    username: notifier
+    password: notifier
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+  mvc:
+    problemdetails:
+      enabled: true
+
+  # SMTP server for the e-mail channel. Locally and in Compose: Mailpit (no authentication, no TLS).
+  mail:
+    host: localhost
+    port: 1025
+    properties:
+      # JavaMail's own timeouts in milliseconds; its default is "wait forever".
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 3000
+      mail.smtp.writetimeout: 3000
+
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    listener:
+      simple:
+        acknowledge-mode: auto
+        prefetch: 10
+        default-requeue-rejected: false
+        retry:
+          # Same policy as alert-evaluator: 3 attempts (wait 1 s, then 2 s), then DLQ.
+          # A webhook that is down for a few seconds is covered; a longer outage ends in the DLQ.
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
+          max-interval: 4s
+
+notifier:
+  mail-from: alerts@weather-alert.local
+  webhook-timeout: 3s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-components: always
+  health:
+    mail:
+      # Off on purpose. Otherwise an SMTP outage would mark the WHOLE notifier as DOWN, Compose would treat
+      # it as unhealthy, and services that wait for it would not start. But an SMTP outage is exactly what
+      # the queue + retry + DLQ handle; the notifier itself is fine.
+      enabled: false
+
+logging:
+  pattern:
+    level: "%5p [cid=%X{correlationId:-}]"

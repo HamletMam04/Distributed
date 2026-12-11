@@ -3,12 +3,13 @@
 #   docker compose up --build      build images and start everything
 #   docker compose down -v         stop and delete containers AND database volumes
 #
-# Step 4 contains RabbitMQ, alert-evaluator, subscription-api and weather-poller, each with its own database.
+# Step 5 contains RabbitMQ, Mailpit and four services (notifier, alert-evaluator, subscription-api,
+# weather-poller), each with its own database. Only the gateway is still missing.
 # The other services are added in their own steps, each with its own database container.
 #
-# Start-up order is CONSUMER-FIRST (architecture.md §10): alert-evaluator declares the queue that
-# subscription-api's events go to, so subscription-api waits until alert-evaluator is healthy.
-# Otherwise the very first rule events could be published before the queue exists and be lost.
+# Start-up order is CONSUMER-FIRST (architecture.md §10): notifier → alert-evaluator → subscription-api →
+# weather-poller. Each consumer declares its own queue, so a producer waits until its consumer is healthy.
+# Otherwise the very first messages could be published before the queue exists and be lost.
 
 name: weather-alert
 
@@ -28,6 +29,60 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+  # ---------- notifier, ITS OWN database, and the SMTP server it uses ----------
+  notifier-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: notifier_db
+      POSTGRES_USER: notifier
+      POSTGRES_PASSWORD: notifier
+    volumes:
+      - notifier-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notifier -d notifier_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # A real SMTP server that keeps every e-mail in a web UI instead of delivering it (ADR-10).
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "8025:8025"   # web UI → http://localhost:8025 (SMTP itself, port 1025, stays internal)
+
+  notifier:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: notifier
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://notifier-db:5432/notifier_db
+      SPRING_DATASOURCE_USERNAME: notifier
+      SPRING_DATASOURCE_PASSWORD: notifier
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: weather
+      SPRING_RABBITMQ_PASSWORD: weather
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: 1025
+    ports:
+      # TEMPORARY: published until the gateway exists (GET /api/notifications?userId=...).
+      - "8084:8084"
+    depends_on:
+      notifier-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      # "started", not "healthy": an SMTP outage must not keep the notifier from starting (alerts wait in the queue).
+      mailpit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   # ---------- alert-evaluator and ITS OWN database ----------
   evaluator-db:
@@ -64,6 +119,9 @@ services:
       evaluator-db:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      # Consumer first: the notifier's queue for alerts must exist before the first alert is published.
+      notifier:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fs", "http://localhost:8083/actuator/health"]
@@ -176,6 +234,7 @@ services:
 
 volumes:
   evaluator-db-data:
+  notifier-db-data:
   poller-db-data:
   subscription-db-data:
 

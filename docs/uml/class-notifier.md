@@ -1,14 +1,16 @@
 # Class Diagram — `notifier`
 
+Matches the code of Step 5 (`notifier/src/main/java/com/weatheralert/notifier`).
+
 | Package | Classes |
 |---|---|
 | `com.weatheralert.notifier` | `NotifierApplication` |
+| `…notifier.config` | `NotifierProperties`, `ClockConfig` |
 | `…notifier.messaging` | `AlertConsumer`, `RabbitTopologyConfig` |
 | `…notifier.service` | `NotificationService`, `NotificationMessageFormatter` |
 | `…notifier.channel` | `NotificationChannel`, `NotificationChannelFactory`, `ConsoleNotificationChannel`, `WebhookNotificationChannel`, `EmailNotificationChannel`, `NotificationContent`, `NotificationDeliveryException` |
 | `…notifier.persistence` | `Notification`, `NotificationStatus`, `NotificationRepository` |
-| `…notifier.web` | `NotificationQueryController` |
-| `…notifier.config` | `NotifierProperties` |
+| `…notifier.web` | `NotificationQueryController`, `NotificationResponse` |
 
 ```mermaid
 classDiagram
@@ -17,6 +19,7 @@ classDiagram
     class AbstractMessageConsumer~T~ {
         <<abstract, from common>>
         +consume(T, String) void
+        #messageId(T)* String
         #process(T)* void
         #alreadyProcessed(T) boolean
     }
@@ -25,7 +28,7 @@ classDiagram
         <<Component>>
         -NotificationService service
         -NotificationRepository repository
-        +onMessage(AlertTriggeredMessage, String cid) void  RabbitListener notifier.alerts
+        +onMessage(AlertTriggeredMessage, String cid) void
         #messageId(AlertTriggeredMessage) String
         #alreadyProcessed(AlertTriggeredMessage) boolean
         #process(AlertTriggeredMessage) void
@@ -54,7 +57,7 @@ classDiagram
 
     class NotificationChannelFactory {
         <<Component, Factory>>
-        -RestClient.Builder restClientBuilder
+        -RestClient webhookClient
         -JavaMailSender mailSender
         -NotifierProperties properties
         +create(ChannelType type, String target) NotificationChannel
@@ -67,7 +70,6 @@ classDiagram
     }
 
     class ConsoleNotificationChannel {
-        -Logger log
         +send(NotificationContent) void
     }
     class WebhookNotificationChannel {
@@ -89,7 +91,7 @@ classDiagram
     class Notification {
         <<Entity notification>>
         -UUID id
-        -UUID alertId  unique
+        -UUID alertId
         -String userId
         -ChannelType channel
         -String target
@@ -100,6 +102,8 @@ classDiagram
         -String lastError
         -Instant createdAt
         -Instant sentAt
+        +forAlert(AlertTriggeredMessage, Instant)$ Notification
+        +startAttempt(String subject, String body) void
         +markSent(Instant) void
         +markFailed(String error) void
     }
@@ -112,9 +116,9 @@ classDiagram
 
     class NotificationRepository {
         <<interface, Repository>>
-        +findByAlertId(UUID) Optional~Notification~
+        +findByAlertId(UUID) Optional
         +existsByAlertIdAndStatus(UUID, NotificationStatus) boolean
-        +findByUserIdOrderByCreatedAtDesc(String) List~Notification~
+        +findByUserIdOrderByCreatedAtDesc(String) List
     }
 
     class NotifierProperties {
@@ -125,7 +129,11 @@ classDiagram
 
     class NotificationQueryController {
         <<RestController /api/notifications>>
-        +byUser(String userId) List~Notification~
+        +byUser(String userId) List
+    }
+    class NotificationResponse {
+        <<record>>
+        +from(Notification)$ NotificationResponse
     }
 
     AlertConsumer --|> AbstractMessageConsumer
@@ -147,25 +155,33 @@ classDiagram
     NotificationRepository ..> Notification
     Notification --> NotificationStatus
     NotificationQueryController --> NotificationRepository
+    NotificationQueryController ..> NotificationResponse
 ```
 
 ## Notes
 
 - **Factory creates a new channel object per alert**, configured with that alert's target:
   ```
-  switch (type) {
+  return switch (type) {
       case CONSOLE -> new ConsoleNotificationChannel();
-      case WEBHOOK -> new WebhookNotificationChannel(restClientBuilder.build(), URI.create(target));
-      case EMAIL   -> new EmailNotificationChannel(mailSender, properties.mailFrom(), target);
-  }
+      case WEBHOOK -> new WebhookNotificationChannel(webhookClient, webhookUri(target));
+      case EMAIL   -> new EmailNotificationChannel(mailSender, properties.mailFrom(), requireTarget(type, target));
+  };
   ```
-  A `switch` over an enum: the compiler warns if a new `ChannelType` is not handled.
-  Callers never use `new` on a channel and never know which shared dependencies each needs.
-- The channels are **not Spring beans**. Only the factory is. That is why a factory is needed:
-  the per-alert `target` is only known at runtime, so the channels cannot be singletons.
-- **`NotificationService.deliver` flow:** find the existing notification by `alertId` (from an
-  earlier failed attempt) or create a new one → `attempts++` → `channel.send` →
-  `markSent` → save. On exception: `markFailed(msg)` → save → **rethrow**, so Spring AMQP retries
-  and finally dead-letters.
-- Webhook payload = the `AlertTriggeredMessage` JSON plus `subject` and `body`. Timeout from
-  `NotifierProperties.webhookTimeout` (default 3 s). Non-2xx → `NotificationDeliveryException`.
+  A `switch` *expression* over an enum must cover every constant, or the code does not compile.
+  The expensive, shared part (the `RestClient` with its timeouts) is built **once** in the factory's
+  constructor; only the small channel object is new per alert.
+- The channels are **not Spring beans**. Only the factory is. The per-alert `target` is only known at
+  runtime, so the channels cannot be singletons (Factory, not Strategy).
+- **`NotificationService.deliver`:** find the row of an earlier attempt by `alertId` or create one →
+  `startAttempt` (`attempts++`) → `factory.create` → `channel.send` → `markSent` → save. On any
+  exception: `markFailed(msg)` → save → **rethrow**, so Spring AMQP retries and finally dead-letters.
+  Not `@Transactional`, so the FAILED row survives the exception and no DB connection is held during
+  a slow send.
+- **Idempotency:** `AlertConsumer.alreadyProcessed` = `existsByAlertIdAndStatus(alertId, SENT)`.
+  `alert_id` is UNIQUE in the table, so there is one row per alert, whatever the number of attempts.
+- **Webhook body:** `{"subject": …, "body": …, "alert": { …the full AlertTriggeredMessage… }}`.
+  Timeout `notifier.webhook-timeout` (3 s). Non-2xx, timeout or connection error →
+  `NotificationDeliveryException`.
+- **E-mail:** plain text via `JavaMailSender` to Mailpit in Compose. JavaMail timeouts are set
+  (3 s), and the actuator mail health check is off, so an SMTP outage does not mark the notifier DOWN.
