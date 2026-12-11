@@ -1,12 +1,12 @@
 # Class Diagram — `common` module
 
 A plain Java library (a jar with no Spring Boot application). It holds **only** wire contracts
-and messaging infrastructure. Its dependencies are `jackson-annotations`, `slf4j-api` and
-`spring-amqp` (for the `Message` header type).
+and messaging infrastructure. Its only compile dependency is `slf4j-api`; the services bring
+Jackson and Spring themselves (records need no Jackson annotations).
 
 | Package | Contents |
 |---|---|
-| `com.weatheralert.common.message` | Records and enums that travel over RabbitMQ |
+| `com.weatheralert.common.message` | Records and enums that travel over RabbitMQ, plus `CityKeys` (the shared city-key rule, added in Step 4) |
 | `com.weatheralert.common.messaging` | Exchange/queue/routing-key names, header names, Template Method consumer base |
 
 ```mermaid
@@ -101,8 +101,14 @@ classDiagram
 
     class MessageHeaders {
         <<final>>
-        +String CORRELATION_ID$
+        +String HTTP_CORRELATION_ID$
+        +String AMQP_CORRELATION_ID$
         +String MDC_CORRELATION_ID$
+    }
+
+    class CityKeys {
+        <<final>>
+        +normalize(String city)$ String
     }
 
     class AbstractMessageConsumer~T~ {
@@ -138,4 +144,7 @@ classDiagram
 - `AlertTriggeredMessage.routingKey()` → `"alert." + channel + "." + condition` (lower-case).
   Producer logic lives next to the contract, so the routing-key format is defined only once.
 - `Condition.unit()` → `"°C"`, `"km/h"`, `"mm"`, `"%"`. Used by the notifier formatter.
+- `CityKeys.normalize("  New   York ")` → `"new york"`. Used by subscription-api (rule city key) and
+  weather-poller (tracked cities, `GET /api/readings/latest?city=`). One definition, so the services
+  can never disagree on what "the same city" means.
 - Members marked `$` are static. Members marked `*` are abstract.

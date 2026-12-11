@@ -30,10 +30,15 @@
         <module>common</module>
         <module>subscription-api</module>
         <module>alert-evaluator</module>
+        <module>weather-poller</module>
     </modules>
 
     <properties>
         <java.version>21</java.version>
+        <!-- Libraries NOT managed by the Spring Boot parent need an explicit version (checked on Maven Central). -->
+        <resilience4j.version>2.4.0</resilience4j.version>
+        <!-- 3.x is the stable line; 4.x is still beta. -->
+        <wiremock.version>3.13.2</wiremock.version>
     </properties>
 
     <!--
@@ -46,6 +51,25 @@
                 <groupId>com.weatheralert</groupId>
                 <artifactId>common</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <!-- Resilience4j core modules only (no Spring Boot starter): the poller builds its retry and
+                 circuit-breaker objects itself, in plain Java, so the pattern is visible in the code. -->
+            <dependency>
+                <groupId>io.github.resilience4j</groupId>
+                <artifactId>resilience4j-circuitbreaker</artifactId>
+                <version>${resilience4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.resilience4j</groupId>
+                <artifactId>resilience4j-retry</artifactId>
+                <version>${resilience4j.version}</version>
+            </dependency>
+            <!-- In-process HTTP stub server for tests. "standalone" = all its own dependencies shaded
+                 (renamed inside the jar), so its Jetty/Jackson versions cannot clash with ours. -->
+            <dependency>
+                <groupId>org.wiremock</groupId>
+                <artifactId>wiremock-standalone</artifactId>
+                <version>${wiremock.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

@@ -139,3 +139,43 @@ events built in Step 2.
   replicas (architecture §4.3, UC-04), publish-before-commit (§6.6), retry wording (§6.5), sequence
   diagram, evaluator class diagram matches the code.
 - `mvn verify`: 95 unit tests pass; the 8 integration tests were skipped (no Docker on the machine).
+
+---
+
+## #6 — 2026-12-11 — Commit and push Step 3
+
+**Prompt (verbatim):**
+
+```text
+commit and push
+```
+
+**Result:** committed Step 3 to `main` (`46630ed`) and pushed to `origin`.
+
+---
+
+## #7 — 2026-12-11 — Step 4: weather-poller
+
+**Prompt (verbatim):**
+
+```text
+start step 4
+```
+
+**Interpretation:** the next service in the plan is weather-poller, the producer of the readings
+that alert-evaluator (Step 3) consumes.
+
+**Result:**
+- `common`: `CityKeys` (shared city-key rule); subscription-api's `AlertRule` delegates to it.
+- `weather-poller` module: ports and adapters, Open-Meteo adapters (Adapter), Resilience4j retry +
+  circuit breaker in `ResilientWeatherProvider` (Decorator) and `SubscriptionApiClient` (with
+  fallback to the last known city list), geocoding cache, scheduled job with a correlation id per
+  cycle, reading publisher, `GET /api/readings/latest`, Flyway V1.
+- New libraries: Resilience4j 2.4.0 (core modules), WireMock 3.13.2 (tests).
+- 42 unit tests (several against WireMock, i.e. real HTTP) + 2 Testcontainers ITs. Test fixtures are
+  recorded real Open-Meteo answers.
+- `docker-compose.yml`: `poller-db`, `weather-poller` (`POLLER_INTERVAL` overridable).
+- Walkthrough: `docs/steps/step-4-weather-poller.md`. Docs updated: poller and common class diagrams
+  match the code, architecture §4.2 and §8, sequence-diagram note.
+- `mvn verify`: 137 unit tests pass; the 10 integration tests were skipped (no Docker on the machine).
+

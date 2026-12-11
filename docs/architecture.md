@@ -95,8 +95,9 @@ shared **only** through REST APIs or events.
 | Table `tracked_city` | | Table `weather_reading` | |
 |---|---|---|---|
 | `city_key` PK | | `id` UUID PK (= `messageId` of the published message) | |
-| `resolved_name` | e.g. "Berlin" | `city_key` | indexed |
-| `country_code` | e.g. "DE" | `temperature_c`, `wind_speed_kmh`, `precipitation_mm`, `humidity_pct` | |
+| `resolved_name` | e.g. "Berlin" | `city_key` | indexed with `polled_at` |
+| `country_code` | e.g. "DE" | `resolved_name`, `latitude`, `longitude` | place at polling time (row = exactly what was published) |
+| | | `temperature_c`, `wind_speed_kmh`, `precipitation_mm`, `humidity_pct` | |
 | `latitude`, `longitude` | null until geocoded | `observed_at` | Open-Meteo's timestamp |
 | `geocoding_failed` | boolean | `polled_at` | |
 | `last_seen_active_at` | last time it was in `/internal/cities` | | |
@@ -337,12 +338,16 @@ All services use Spring's built-in **RFC 7807 `ProblemDetail`**
   `WeatherSnapshot`. Nothing outside the adapter package knows Open-Meteo's field names.
 - **Resilience (Resilience4j, programmatic, in `ResilientWeatherProvider`):**
   - *Retry:* 3 attempts, 500 ms wait, exponential ×2, only for IO errors / 5xx / 429.
-  - *Circuit breaker:* sliding window of 10 calls, opens at 50 % failures, stays open 60 s,
-    then allows 3 trial calls (half-open).
+  - *Circuit breaker:* sliding window of 10 calls, opens at 50 % failures once at least 5 calls
+    were recorded (Resilience4j's default minimum of 100 would never be reached), stays open 60 s,
+    then allows 3 trial calls (half-open). Only transient errors are recorded.
   - Order: **CircuitBreaker( Retry( call ) )**: the breaker counts *one* failure per
     exhausted retry sequence, not three.
 - Same resilience setup for `SubscriptionApiClient` (instance name `subscriptionApi`), with a
   **fallback** to `tracked_city`.
+- **Geocoding has no retry/breaker:** it is called at most once per city; on an error the city is
+  simply tried again next cycle. "No such place" is cached as `geocoding_failed`.
+- **Our correlation id is not sent to Open-Meteo**, only to subscription-api.
 - **Fair use:** 10-minute interval × 50 cities = 7 200 calls/day < 10 000.
 
 ## 9. Cross-cutting concerns
@@ -423,3 +428,5 @@ Awaitility, Mailpit, Spring Boot Actuator. Each is small and justified above.
 5. **Single poller instance.** Two instances would poll twice. *Fix:* ShedLock or leader election.
 6. **Batch polling.** Open-Meteo accepts comma-separated coordinates. One call per cycle would
    reduce API usage, at the cost of per-city fault isolation.
+7. **No retention policy.** `weather_reading` (poller) and `triggered_alert` (evaluator) grow
+   forever (about 7 200 readings/day for 50 cities). *Fix:* a scheduled cleanup of rows older than N days.

@@ -1,6 +1,7 @@
 package com.weatheralert.subscription.domain;
 
 import com.weatheralert.common.message.ChannelType;
+import com.weatheralert.common.message.CityKeys;
 import com.weatheralert.common.message.Condition;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -11,7 +12,6 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
 import java.time.Instant;
-import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -118,11 +118,11 @@ public class AlertRule {
     }
 
     /**
-     * {@code "  New   York "} → {@code "new york"}: trimmed, inner whitespace collapsed, lower-case.
-     * Two users typing "Berlin" and "berlin" must end up watching the same city.
+     * {@code "  New   York "} → {@code "new york"}. Delegates to {@link CityKeys#normalize}, the definition
+     * shared with weather-poller (moved to common in Step 4), so both services always agree.
      */
     public static String normalizeCityKey(String city) {
-        return city.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return CityKeys.normalize(city);
     }
 
     public UUID getId() {

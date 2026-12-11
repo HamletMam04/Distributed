@@ -5,31 +5,28 @@ weather alert rules ("Berlin, temperature above 30 °C, notify my webhook"). A p
 real data from the public **Open-Meteo** API, an evaluator checks the rules, and a notifier
 delivers alerts by console, webhook or e-mail.
 
-> **Status: Step 3 — alert-evaluator implemented.**
-> Implemented: root POM, `common`, `subscription-api`, `alert-evaluator`, `docker/Dockerfile`,
-> `docker-compose.yml` (RabbitMQ + subscription-api + alert-evaluator, each with its own Postgres).
-> Still planned: weather-poller, notifier, gateway, acceptance tests.
-> Code walkthroughs: [Step 2](docs/steps/step-2-foundation.md), [Step 3](docs/steps/step-3-alert-evaluator.md).
+> **Status: Step 4 — weather-poller implemented.**
+> Implemented: root POM, `common`, `subscription-api`, `alert-evaluator`, `weather-poller`,
+> `docker/Dockerfile`, `docker-compose.yml` (RabbitMQ + three services, each with its own Postgres).
+> Still planned: notifier, gateway, acceptance tests.
+> Code walkthroughs: [Step 2](docs/steps/step-2-foundation.md), [Step 3](docs/steps/step-3-alert-evaluator.md),
+> [Step 4](docs/steps/step-4-weather-poller.md).
 
-### What runs today (Step 3)
+### What runs today (Step 4)
 
 ```bash
-mvn verify                       # 95 unit tests; 8 integration tests (skipped automatically without Docker)
-docker compose up --build        # RabbitMQ, subscription-api (:8081), alert-evaluator (:8083), 2 Postgres
+mvn verify                       # 137 unit tests; 10 integration tests (skipped automatically without Docker)
+POLLER_INTERVAL=PT1M docker compose up --build   # poll every minute for a demo (default PT10M)
 
 curl -i -X POST localhost:8081/api/rules -H 'Content-Type: application/json' -d '{
   "userId":"alice","city":"Berlin","condition":"TEMPERATURE_ABOVE",
-  "threshold":30,"channel":"CONSOLE"}'
-curl 'localhost:8081/api/rules?userId=alice'
+  "threshold":-50,"channel":"CONSOLE"}'                  # -50 °C: fires on the next real reading
+curl 'localhost:8082/api/readings/latest?city=Berlin'    # after the next poll cycle
 curl 'localhost:8083/api/alerts?userId=alice'
 ```
-Until the gateway exists, both services are published directly (8081, 8083).
-The rule event now reaches queue `alert-evaluator.rules`, and the evaluator stores a replica.
-Until the weather-poller exists, a reading can be published by hand in the RabbitMQ UI
-(http://localhost:15672, login `weather` / `weather`): exchange `weather.readings`, routing key
-`reading.berlin`, property `content_type = application/json`, payload for example
-`{"messageId":"6f1c0000-0000-0000-0000-000000000001","cityKey":"berlin","resolvedName":"Berlin","latitude":52.52,"longitude":13.41,"temperatureC":32.4,"windSpeedKmh":10,"precipitationMm":0,"humidityPct":40,"observedAt":"2026-07-14T13:00:00Z","polledAt":"2026-07-14T13:04:00Z"}`.
-The alert is then listed by `GET /api/alerts`. It is logged as "not routed" until the notifier's queue exists.
+Until the gateway exists, the services are published directly (8081, 8082, 8083).
+The poller calls the real Open-Meteo API. The alert is logged as "not routed" until the notifier exists.
+RabbitMQ UI: http://localhost:15672 (login `weather` / `weather`).
 
 ## Documentation
 

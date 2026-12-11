@@ -1,0 +1,64 @@
+# Configuration of weather-poller. Values are for running locally; Docker Compose overrides them with
+# environment variables. Spring's rule: upper-case, "." becomes "_", and "-" is DROPPED. So
+# poller.subscription-api.base-url is set by POLLER_SUBSCRIPTIONAPI_BASEURL (not ..._SUBSCRIPTION_API_...).
+
+server:
+  port: 8082
+
+spring:
+  application:
+    name: weather-poller
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/poller_db
+    username: poller
+    password: poller
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+  mvc:
+    problemdetails:
+      enabled: true
+
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
+poller:
+  # ISO-8601 durations. fixedDelay: the next cycle starts 10 minutes after the previous one ENDED.
+  interval: PT10M
+  initial-delay: PT15S
+  # FR-08: when subscription-api is down, poll the cities it listed within the last 24 h.
+  fallback-max-age: PT24H
+  subscription-api:
+    base-url: http://localhost:8081
+    connect-timeout: 2s
+    read-timeout: 5s
+
+openmeteo:
+  forecast-base-url: https://api.open-meteo.com
+  geocoding-base-url: https://geocoding-api.open-meteo.com
+  connect-timeout: 2s
+  read-timeout: 5s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-components: always
+
+logging:
+  pattern:
+    level: "%5p [cid=%X{correlationId:-}]"

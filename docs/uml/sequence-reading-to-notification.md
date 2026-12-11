@@ -171,7 +171,7 @@ sequenceDiagram
     end
     WP-->>PS: WeatherUnavailableException (circuit breaker records 1 failure)
     PS->>PS: log warning, skip berlin, continue with next city
-    Note over WP: after ≥50% failures in 10 calls the circuit OPENS → calls fail fast for 60s
+    Note over WP: after ≥50% failures in the last 10 calls (min. 5) the circuit OPENS → calls fail fast for 60s
     end
 
     rect rgb(255,248,230)
