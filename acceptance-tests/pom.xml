@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  acceptance-tests: Cucumber scenarios run against the WHOLE system (all services in Docker),
+  through the gateway, the way a user would use it (architecture.md §11, ADR-11).
+
+  This module has no main code. Everything lives in src/test.
+
+  The tests start the complete Docker Compose stack, which is slow (minutes, the first time it builds images).
+  So they run ONLY with the profile:   mvn -B verify -Pacceptance -pl acceptance-tests
+  A plain `mvn verify` compiles them and skips them.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.weatheralert</groupId>
+        <artifactId>weather-alert-system</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>acceptance-tests</artifactId>
+    <name>acceptance-tests</name>
+
+    <properties>
+        <!-- Cucumber 7.34 is built against JUnit Platform 1.14 (JUnit 5.14). Spring Boot 3.5 manages 5.12.
+             spring-boot-dependencies reads this property, so overriding it HERE changes the JUnit version
+             for this module only. The services keep Boot's version. -->
+        <junit-jupiter.version>5.14.2</junit-jupiter.version>
+        <!-- Skipped by default; the "acceptance" profile below switches them on. -->
+        <skipITs>true</skipITs>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- A "BOM" (bill of materials): fixes the versions of all Cucumber artifacts together. -->
+            <dependency>
+                <groupId>io.cucumber</groupId>
+                <artifactId>cucumber-bom</artifactId>
+                <version>${cucumber.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- Shared message enums (Condition, ChannelType), so the steps use the same names as the services. -->
+        <dependency>
+            <groupId>com.weatheralert</groupId>
+            <artifactId>common</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Cucumber: @Given/@When/@Then annotations ... -->
+        <dependency>
+            <groupId>io.cucumber</groupId>
+            <artifactId>cucumber-java</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- ... the engine that runs .feature files on the JUnit Platform (so Maven's failsafe can run them) ... -->
+        <dependency>
+            <groupId>io.cucumber</groupId>
+            <artifactId>cucumber-junit-platform-engine</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- ... and a tiny dependency-injection container: it creates ONE ScenarioContext per scenario and
+             passes it to every step class that asks for it in its constructor. -->
+        <dependency>
+            <groupId>io.cucumber</groupId>
+            <artifactId>cucumber-picocontainer</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- @Suite: one JUnit class that tells failsafe "run the Cucumber engine on these feature files". -->
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-suite</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Starts docker-compose.yml (plus a test override) and tells us the mapped ports. -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- "Wait until ..." for asynchronous results (an alert arrives some seconds later). -->
+        <dependency>
+            <groupId>org.awaitility</groupId>
+            <artifactId>awaitility</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The WireMock CLIENT: stubs and inspects the WireMock CONTAINER (fake Open-Meteo + webhook receiver). -->
+        <dependency>
+            <groupId>org.wiremock</groupId>
+            <artifactId>wiremock-standalone</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- RestClient (spring-web) + Jackson: the HTTP client that calls the gateway. No Spring Boot here. -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <profiles>
+        <profile>
+            <id>acceptance</id>
+            <properties>
+                <skipITs>false</skipITs>
+            </properties>
+        </profile>
+    </profiles>
+</project>

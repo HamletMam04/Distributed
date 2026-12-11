@@ -5,18 +5,20 @@ weather alert rules ("Berlin, temperature above 30 °C, notify my webhook"). A p
 real data from the public **Open-Meteo** API, an evaluator checks the rules, and a notifier
 delivers alerts by console, webhook or e-mail.
 
-> **Status: Step 6 — gateway implemented. The complete system runs behind one entry point, http://localhost:8080.**
+> **Status: Step 7 — Cucumber acceptance tests written. All modules are implemented.**
 > Implemented: root POM, `common`, `gateway`, `subscription-api`, `weather-poller`, `alert-evaluator`,
-> `notifier`, `docker/Dockerfile`, `docker-compose.yml`.
-> Still planned: Cucumber acceptance tests (Step 7).
+> `notifier`, `acceptance-tests`, `docker/Dockerfile`, `docker-compose.yml`.
+> Not yet done: a first real run with Docker (`docker compose up`, the integration tests and the acceptance
+> tests have not run on the development machine, which has no Docker), and final polish.
 > Code walkthroughs: [Step 2](docs/steps/step-2-foundation.md), [Step 3](docs/steps/step-3-alert-evaluator.md),
 > [Step 4](docs/steps/step-4-weather-poller.md), [Step 5](docs/steps/step-5-notifier.md),
-> [Step 6](docs/steps/step-6-gateway.md).
+> [Step 6](docs/steps/step-6-gateway.md), [Step 7](docs/steps/step-7-acceptance-tests.md).
 
 ### Run it
 
 ```bash
 mvn verify                       # 170 unit tests; 13 integration tests (skipped automatically without Docker)
+mvn -B verify -Pacceptance -pl acceptance-tests -am   # 6 Cucumber scenarios against the whole stack (needs Docker)
 POLLER_INTERVAL=PT1M docker compose up --build   # poll every minute for a demo (default PT10M)
 ```
 
@@ -112,11 +114,11 @@ weather-alert-system/
 ├── alert-evaluator/                # rule replica, strategies, edge trigger → evaluator_db
 ├── notifier/                       # channel factory, delivery, idempotency → notifier_db
 ├── acceptance-tests/               # Cucumber E2E against docker compose (+ WireMock)
+│   ├── docker-compose.acceptance.yml   # overrides for the tests (WireMock, fast polling, random ports)
 │   └── src/test/resources/features/*.feature
 ├── docker/
 │   └── Dockerfile                  # one multi-stage Dockerfile, ARG MODULE
 ├── docker-compose.yml              # full system
-├── docker-compose.test.yml         # overrides for acceptance tests (WireMock, fast polling)
 └── docs/
 ```
 
@@ -140,7 +142,7 @@ docker compose down -v
 | What | URL |
 |---|---|
 | API (gateway) | http://localhost:8080 |
-| RabbitMQ management | http://localhost:15672 (guest / guest) |
+| RabbitMQ management | http://localhost:15672 (weather / weather) |
 | Mailpit (e-mails) | http://localhost:8025 |
 
 Start-up order: `rabbitmq`, the 4 databases, `mailpit` → `notifier` → `alert-evaluator` →
@@ -164,13 +166,17 @@ curl 'localhost:8080/api/notifications?userId=alice'
 # and open http://localhost:8025 to see the e-mail
 ```
 
-## Testing (planned)
+## Testing
 
 ```bash
 mvn test                               # unit tests (all modules, no Docker needed)
 mvn verify                             # + integration tests (*IT, Testcontainers: Postgres, RabbitMQ, WireMock)
-mvn verify -pl acceptance-tests -am    # Cucumber E2E: starts docker compose + WireMock, runs features
+mvn -B verify -Pacceptance -pl acceptance-tests -am    # Cucumber E2E: whole stack via docker compose + WireMock
+# Contract test against the REAL Open-Meteo API (needs the Internet, off by default):
+mvn -B -pl weather-poller -am verify -Dexternal=true -Dit.test=OpenMeteoContractIT -Dfailsafe.failIfNoSpecifiedTests=false
 ```
+
+The Cucumber report is written to `acceptance-tests/target/cucumber-report.html`.
 
 See architecture §11 for what each level covers.
 

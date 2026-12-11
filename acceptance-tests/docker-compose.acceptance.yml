@@ -1,0 +1,45 @@
+# Override file for the acceptance tests. It is applied ON TOP OF the root docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f acceptance-tests/docker-compose.acceptance.yml up
+#
+# (SystemUnderTest.java does exactly this through Testcontainers.) Compose MERGES the files: maps are combined
+# key by key, and values from this file win. Only what differs from the real deployment is written here.
+#
+# Needs Docker Compose 2.24.4 or newer, for the !reset and !override tags.
+
+services:
+
+  # WireMock: a programmable HTTP server. In the tests it plays TWO roles:
+  #   1. Open-Meteo (paths /v1/search and /v1/forecast). The tests choose the weather.
+  #   2. The webhook receiver (path /hooks/<userId>). The tests read what the notifier sent.
+  wiremock:
+    image: wiremock/wiremock:3.13.2
+    ports:
+      - "8080"          # container port 8080 on a RANDOM free host port; the test asks Docker which one
+
+  weather-poller:
+    environment:
+      # openmeteo.forecast-base-url / openmeteo.geocoding-base-url → the fake instead of the real API
+      OPENMETEO_FORECASTBASEURL: http://wiremock:8080
+      OPENMETEO_GEOCODINGBASEURL: http://wiremock:8080
+      # Poll every 2 seconds instead of every 10 minutes, so a scenario finishes in seconds.
+      POLLER_INTERVAL: PT2S
+      POLLER_INITIALDELAY: PT2S
+    depends_on:
+      wiremock:
+        condition: service_started
+
+  gateway:
+    ports: !override
+      - "8080"          # random host port instead of the fixed 8080: a running dev stack cannot clash
+
+  # The web UIs are not needed in tests, and their fixed host ports could clash with a running dev stack.
+  rabbitmq:
+    ports: !reset []
+  mailpit:
+    ports: !reset []
+
+networks:
+  default:
+    # A different name than the dev stack's "weather-net", so both can exist at the same time.
+    name: weather-acceptance-net

@@ -1,7 +1,7 @@
 # Weather Alert System — Use Cases
 
 Actors are defined in `context-requirements.md` §4. Each use case lists the functional
-requirements (FR) it covers and the Cucumber feature that will test it.
+requirements (FR) it covers and the Cucumber feature that tests it.
 
 ## 1. Use-case diagram
 
@@ -220,9 +220,21 @@ Each service answers **only from its own database** — there is no cross-servic
 `x-correlation-id`) and finds the matching log lines by correlation id. Replaying a message
 (using the UI's "move messages") is a manual action.
 
-## 3. Planned acceptance scenarios (Gherkin sketch)
+## 3. Acceptance scenarios (Gherkin)
 
-This is a specification, not final code. The real `.feature` files are written in a later step.
+This sketch was the specification. The real feature files (Step 7) are in
+`acceptance-tests/src/test/resources/features/`:
+`01-rule-management.feature`, `02-end-to-end-alerting.feature`, `03-resilience.feature`.
+
+Differences from the sketch:
+
+- The "reject" and "no alert" scenarios have one extra check each (the rule was NOT stored; NO
+  notification was recorded).
+- The resilience scenario is reordered: the rule is created *during* the outage, so the poller actually has
+  a city to (fail to) poll. "The poller runs" becomes "the poller tries to fetch the weather 2 times",
+  because a failing call is retried and a cycle can make several requests.
+
+The sketch as originally written:
 
 ```gherkin
 Feature: Alert rule management (UC-01..UC-04)

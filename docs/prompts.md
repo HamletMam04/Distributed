@@ -273,3 +273,36 @@ start step 6
 - Walkthrough: `docs/steps/step-6-gateway.md`. Docs updated: gateway class diagram, architecture §7.1, README demo.
 - `mvn verify`: 170 unit tests pass; the 13 integration tests were skipped (no Docker on the machine).
 
+---
+
+## #14 — 2026-12-11 — Commit Step 6
+
+**Prompt (verbatim):**
+
+```text
+commint and push
+```
+
+**Result:** committed Step 6 to `main` (`24c349a`) and pushed to `origin`.
+
+---
+
+## #15 — 2026-12-11 — Step 7: Cucumber acceptance tests
+
+**Prompt (verbatim):**
+
+```text
+start step 7
+```
+
+**Result:**
+- `acceptance-tests` module: Cucumber 7.34.9 on the JUnit Platform (JUnit 5.14 in this module only),
+  6 scenarios in 3 feature files (rule management, end-to-end alerting incl. edge trigger, Open-Meteo outage).
+- The whole stack runs with Docker Compose through Testcontainers, plus `docker-compose.acceptance.yml`
+  (WireMock as Open-Meteo and webhook receiver, 2 s polling, random host ports). Runs only with `-Pacceptance`.
+- `OpenMeteoContractIT` in weather-poller: 2 tests against the real Open-Meteo API, enabled by `-Dexternal=true`.
+- Walkthrough: `docs/steps/step-7-acceptance-tests.md`. Docs updated: README, architecture §11, test deployment
+  in component-deployment, use-cases §3, new `docs/uml/class-acceptance-tests.md`.
+- Verified: Cucumber dry run (all 26 steps bound, order 01 → 03); contract test passed against the real API;
+  `mvn verify` 170 unit tests pass, 15 ITs skipped (13 need Docker, 2 opt-in).
+  **The acceptance scenarios themselves have not run: no Docker on the machine.**

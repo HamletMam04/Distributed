@@ -401,8 +401,22 @@ than five near-identical Dockerfiles.
 | **Acceptance (E2E)** | **Cucumber** (JUnit Platform engine), Testcontainers `ComposeContainer`, WireMock container, Awaitility, `RestClient` | Feature files from `use-cases.md` §3, executed against the **whole system** via the gateway. Open-Meteo is replaced by WireMock (deterministic weather). Webhook target is also WireMock, so we can assert "webhook received". Poll interval set to 2 s. | `acceptance-tests` module |
 
 **Why stub Open-Meteo in acceptance tests?** Real weather is not deterministic; "it is 32 °C
-in Berlin" cannot be arranged. A real-API smoke test (`OpenMeteoContractIT`, tagged
-`@external`, excluded by default) checks that the real response still matches our adapter.
+in Berlin" cannot be arranged. A real-API contract test (`OpenMeteoContractIT` in weather-poller,
+tagged `external`) checks that the real response still matches our adapters. It needs the Internet,
+so it runs only on request: `-Dexternal=true` (command in `docs/steps/step-7-acceptance-tests.md`).
+
+**How the acceptance tests run** (details in `docs/steps/step-7-acceptance-tests.md`):
+
+- Only with the Maven profile `acceptance` (`mvn -B verify -Pacceptance -pl acceptance-tests -am`):
+  building and starting the whole stack takes minutes. A plain `mvn verify` compiles them and skips them.
+  Without Docker, the profile fails with a clear message instead of reporting "0 tests, all green".
+- `acceptance-tests/docker-compose.acceptance.yml` is layered on top of `docker-compose.yml`
+  (WireMock, `POLLER_INTERVAL=PT2S`, random host ports, own network name). The stack starts **once** for all
+  scenarios.
+- Scenarios stay independent through **unique user ids** ("alice" becomes "alice-3f9c2a1b"), per-user
+  webhook paths, WireMock reset before each scenario, and rule deletion after it.
+- Feature files run in **lexical order**; `03-resilience` is last because the outage it simulates opens the
+  poller's circuit breaker for 60 s.
 
 ## 12. Architecture Decision Records (short)
 

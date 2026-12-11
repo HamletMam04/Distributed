@@ -137,12 +137,28 @@ flowchart TB
 
 ### Test deployment (acceptance tests)
 
-`docker-compose.test.yml` is layered on top of `docker-compose.yml` by the Cucumber module
-(Testcontainers `ComposeContainer`):
+`acceptance-tests/docker-compose.acceptance.yml` is layered on top of `docker-compose.yml` by the Cucumber
+module (Testcontainers `ComposeContainer`, local `docker compose`):
 
 | Override | Effect |
 |---|---|
-| adds `wiremock` container (`wiremock/wiremock`) | Stubs Open-Meteo **and** acts as the webhook receiver |
-| `OPENMETEO_FORECAST_BASE_URL=http://wiremock:8080`, `OPENMETEO_GEOCODING_BASE_URL=http://wiremock:8080` | Poller talks to WireMock instead of the Internet |
-| `POLLER_INTERVAL=PT2S` | Fast poll cycles so the scenarios finish quickly |
-| exposes WireMock admin port | Step definitions register stubs and verify webhook calls |
+| adds a `wiremock` container (`wiremock/wiremock:3.13.2`) | Stubs Open-Meteo **and** acts as the webhook receiver |
+| `OPENMETEO_FORECASTBASEURL=http://wiremock:8080`, `OPENMETEO_GEOCODINGBASEURL=http://wiremock:8080` | Poller talks to WireMock instead of the Internet (dashes dropped: Spring relaxed binding) |
+| `POLLER_INTERVAL=PT2S`, `POLLER_INITIALDELAY=PT2S` | Fast poll cycles so the scenarios finish quickly |
+| `gateway` and `wiremock` on **random** host ports; RabbitMQ/Mailpit UIs not published | Tests ask Docker for the port; no clash with a running dev stack |
+| network `weather-acceptance-net` | Separate from the dev stack's `weather-net` |
+
+```mermaid
+flowchart LR
+    tests(["Cucumber steps<br/>(test JVM)"])
+    subgraph net["Docker network weather-acceptance-net"]
+        gateway["gateway"]
+        services["4 services + DBs + RabbitMQ"]
+        wiremock["wiremock<br/>/v1/search, /v1/forecast, /hooks/*"]
+    end
+    tests -->|"REST, random port"| gateway
+    tests -->|"admin API: stubs, received requests"| wiremock
+    gateway --> services
+    services -->|"poller: Open-Meteo calls"| wiremock
+    services -->|"notifier: webhook POST"| wiremock
+```
