@@ -11,7 +11,6 @@ import com.weatheralert.common.messaging.MessagingNames;
 import com.weatheralert.evaluator.persistence.RuleReplicaRepository;
 import com.weatheralert.evaluator.service.AlertIdGenerator;
 import org.junit.jupiter.api.Test;
-import org.springframework.amqp.core.AnonymousQueue;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Message;
@@ -65,9 +64,15 @@ class AlertEvaluatorIT {
 
     @TestConfiguration
     static class TestNotifierQueue {
+        /**
+         * Exclusive, but NOT auto-delete. ({@code AnonymousQueue} is auto-delete: RabbitMQ deletes it as soon as
+         * its last consumer leaves, and every {@code rabbitTemplate.receive(queue, timeout)} is a consumer that
+         * leaves. The first receive deleted the queue, so later tests found "no queue", 404.)
+         * Exclusive = belongs to this test's connection; RabbitMQ deletes it when that connection closes.
+         */
         @Bean
         Queue testAlertsQueue() {
-            return new AnonymousQueue();
+            return new Queue("test.alerts." + UUID.randomUUID(), false, true, false); // durable, exclusive, autoDelete
         }
 
         @Bean

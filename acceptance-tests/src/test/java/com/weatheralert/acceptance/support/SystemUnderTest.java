@@ -1,5 +1,7 @@
 package com.weatheralert.acceptance.support;
 
+import com.github.dockerjava.api.model.ExposedPort;
+import com.github.dockerjava.api.model.Ports;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.ComposeContainer;
@@ -9,6 +11,9 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import java.io.File;
 import java.net.URI;
 import java.time.Duration;
+import java.util.Map;
+
+import static org.awaitility.Awaitility.await;
 
 /**
  * The whole Weather Alert System, started ONCE for all scenarios with Docker Compose.
@@ -49,18 +54,30 @@ public final class SystemUnderTest {
                 // the Dockerfile in the repository (the alternative, compose inside a container, cannot see it).
                 .withLocalCompose(true)
                 .withBuild(true)
+                // docker-compose.yml publishes "${GATEWAY_PORTS:-8080:8080}" etc. Container port only = Docker picks
+                // a free host port, so a running dev stack (8080, 15672, 8025) cannot clash with the tests.
+                .withEnv(Map.of(
+                        "GATEWAY_PORTS", String.valueOf(GATEWAY_PORT),
+                        "RABBITMQ_UI_PORTS", "15672",
+                        "MAILPIT_UI_PORTS", "8025"))
                 // `docker compose up` already waits for every depends_on health check. The gateway is last in
                 // the chain, so once IT is healthy, everything is. First build: several minutes.
                 .waitingFor("gateway", Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(15)))
-                .waitingFor("wiremock", Wait.forHttp("/__admin/health").forPort(WIREMOCK_PORT))
                 .withStartupTimeout(Duration.ofMinutes(15));
         compose.start();
 
         ContainerState gateway = service("gateway");
-        gatewayUrl = URI.create("http://" + gateway.getHost() + ":" + gateway.getMappedPort(GATEWAY_PORT));
+        gatewayUrl = URI.create("http://" + gateway.getHost() + ":" + hostPort(gateway, GATEWAY_PORT));
 
         ContainerState wiremock = service("wiremock");
-        wireMock = new WireMock(wiremock.getHost(), wiremock.getMappedPort(WIREMOCK_PORT));
+        wireMock = new WireMock(wiremock.getHost(), hostPort(wiremock, WIREMOCK_PORT));
+        // WireMock has no health check in Compose. Testcontainers' port-based waits only work for services
+        // registered with withExposedService (which adds a helper "socat" container; we publish ports instead),
+        // so wait here instead:
+        // until its admin API answers.
+        await("WireMock admin API").atMost(Duration.ofMinutes(1)).pollInterval(Duration.ofMillis(500))
+                .ignoreExceptions()
+                .until(() -> wireMock.allStubMappings() != null);
     }
 
     /** {@code docker compose down -v}: containers, network and the test databases' volumes are removed. */
@@ -87,6 +104,20 @@ public final class SystemUnderTest {
      */
     public static String wireMockInternalUrl() {
         return "http://wiremock:" + WIREMOCK_PORT;
+    }
+
+    /**
+     * The random host port Docker chose for a container port, read from the container's details
+     * ({@code docker inspect}). Testcontainers' own getMappedPort() does not work here: for Compose it only
+     * knows the ports of services registered with withExposedService.
+     */
+    private static int hostPort(ContainerState container, int containerPort) {
+        Ports.Binding[] bindings = container.getContainerInfo().getNetworkSettings().getPorts()
+                .getBindings().get(ExposedPort.tcp(containerPort));
+        if (bindings == null || bindings.length == 0) {
+            throw new IllegalStateException("Port " + containerPort + " is not published by " + container.getContainerId());
+        }
+        return Integer.parseInt(bindings[0].getHostPortSpec());
     }
 
     private static ContainerState service(String name) {

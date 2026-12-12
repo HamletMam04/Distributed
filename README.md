@@ -5,11 +5,11 @@ weather alert rules ("Berlin, temperature above 30 °C, notify my webhook"). A p
 real data from the public **Open-Meteo** API, an evaluator checks the rules, and a notifier
 delivers alerts by console, webhook or e-mail.
 
-> **Status: Step 7 — Cucumber acceptance tests written. All modules are implemented.**
+> **Status: Step 7 — all modules implemented and tested with Docker.**
 > Implemented: root POM, `common`, `gateway`, `subscription-api`, `weather-poller`, `alert-evaluator`,
 > `notifier`, `acceptance-tests`, `docker/Dockerfile`, `docker-compose.yml`.
-> Not yet done: a first real run with Docker (`docker compose up`, the integration tests and the acceptance
-> tests have not run on the development machine, which has no Docker), and final polish.
+> Verified: 170 unit tests, 13 integration tests (Testcontainers) and 6 Cucumber scenarios against the whole
+> stack in Docker all pass. Still to do: final polish.
 > Code walkthroughs: [Step 2](docs/steps/step-2-foundation.md), [Step 3](docs/steps/step-3-alert-evaluator.md),
 > [Step 4](docs/steps/step-4-weather-poller.md), [Step 5](docs/steps/step-5-notifier.md),
 > [Step 6](docs/steps/step-6-gateway.md), [Step 7](docs/steps/step-7-acceptance-tests.md).
@@ -17,7 +17,7 @@ delivers alerts by console, webhook or e-mail.
 ### Run it
 
 ```bash
-mvn verify                       # 170 unit tests; 13 integration tests (skipped automatically without Docker)
+mvn verify                       # 170 unit tests + 13 integration tests (these need Docker; skipped without it)
 mvn -B verify -Pacceptance -pl acceptance-tests -am   # 6 Cucumber scenarios against the whole stack (needs Docker)
 POLLER_INTERVAL=PT1M docker compose up --build   # poll every minute for a demo (default PT10M)
 ```

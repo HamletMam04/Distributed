@@ -87,7 +87,7 @@ And user "alice" has 1 notification with status SENT
 |---|---|---|
 | **Run the real stack with Docker Compose** (Testcontainers `ComposeContainer`, local `docker compose`) | Same images, same wiring, same start order as the real deployment. An acceptance test of a distributed system should test the distribution. "Local" compose is needed to BUILD the images from the repository. | Start the Spring Boot apps in the test JVM: faster, but no Docker images, no Dockerfile, no network, so not the system the user runs. |
 | **Override file instead of a second compose file** | Compose merges `-f a -f b`; the override holds only the five differences. The real deployment cannot drift away from what is tested. | A full copy `docker-compose.test.yml` (two files to keep in sync). |
-| **Random host ports** for gateway and WireMock (`ports: !override ["8080"]`), web UIs not published (`!reset []`), own network name | A developer's running stack (fixed 8080, 15672, 8025, network `weather-net`) cannot clash with a test run. The test asks Docker for the mapped port. | Testcontainers' `withExposedService`: works through an extra "socat" container with legacy Docker links; publishing the ports is simpler. |
+| **Random host ports** for gateway, web UIs and WireMock (environment variables `GATEWAY_PORTS=8080` etc., read by `docker-compose.yml`; see §5, problem 3), own network name | A developer's running stack (fixed 8080, 15672, 8025, network `weather-net`) cannot clash with a test run. The test asks Docker for the mapped port. | Testcontainers' `withExposedService`: works through an extra "socat" container with legacy Docker links; publishing the ports is simpler. |
 | **Start the stack once for all 6 scenarios** | Building and starting takes minutes. | Per-scenario restart: hours. |
 | **Unique user id per scenario** (`ScenarioContext.userId`) + per-user webhook path + cleanup | The databases keep data between scenarios. With unique ids, "alice has 1 rule" and "the webhook received exactly 1 alert" can only count this scenario's data. | Wiping the databases between scenarios: needs SQL access to four databases from the test (breaks database-per-service) or a restart. |
 | **"The poller runs N times" = wait for N more forecast requests** | The only honest outside signal of a poll cycle. With one city, a successful cycle sends exactly one forecast request. | `Thread.sleep(2000 × N)`: slow AND flaky. A test-only "poll now" endpoint: production code that exists only for tests. |
@@ -111,9 +111,9 @@ And user "alice" has 1 notification with status SENT
 | Test | Count | Runs where | Result on the development machine |
 |---|---|---|---|
 | Cucumber dry run (`-Dcucumber.execution.dry-run=true`): every step line matched to exactly one step definition, order 01 → 02 → 03 | 6 scenarios, 26 steps | no Docker needed | **passed** |
-| Cucumber real run (`-Pacceptance`) | 6 scenarios | needs Docker | **not run: no Docker.** Under the profile it fails with "The acceptance tests need a running Docker daemon." (checked) |
+| Cucumber real run (`-Pacceptance`) | 6 scenarios | needs Docker | **passed**: 6/6, 0 failures, 4 min 10 s (stack start-up included). Without Docker it fails with "The acceptance tests need a running Docker daemon." (checked) |
 | `OpenMeteoContractIT` (`-Dexternal=true`) | 2 | needs the Internet | **passed** against the real Open-Meteo API on 2026-12-11 |
-| Full `mvn -B verify` (no profile) | 170 unit tests + 15 ITs | — | **BUILD SUCCESS**: 170 passed; 15 ITs skipped (13 need Docker, 2 need `-Dexternal=true`); acceptance-tests skipped (no profile) |
+| Full `mvn -B verify` (no profile, Docker running) | 170 unit tests + 15 ITs | — | **BUILD SUCCESS**: 170 unit tests and 13 ITs passed; 2 ITs skipped (need `-Dexternal=true`); acceptance-tests skipped (no profile) |
 
 Commands:
 
@@ -128,12 +128,23 @@ mvn -B -pl weather-poller -am verify -Dexternal=true -Dit.test=OpenMeteoContract
 
 The HTML report: `acceptance-tests/target/cucumber-report.html`.
 
-## 5. Not verified yet, and known weak spots
+## 5. The first run with Docker: what it found
 
-- **The scenarios have never run against the real stack** (no Docker on this machine). That is the most
-  important open point. Likely first-run problems: Compose older than 2.24.4 does not know `!reset` /
-  `!override`; first image builds can be slow; timing on a slow machine (the timeouts are 30 s plus 5 s per
-  poll, and 15 min for start-up).
+Docker was installed after the code above was written. The first real run found five problems. Each is
+fixed, and each fix has a comment in the code saying why.
+
+| # | Where | Problem | Fix |
+|---|---|---|---|
+| 1 | `SubscriptionApiIT`, `WeatherPollerIT`, `AlertEvaluatorIT` (test code) | The test queue was an `AnonymousQueue`, which is **auto-delete**: RabbitMQ deletes it when its last consumer leaves. Every `rabbitTemplate.receive(queue, timeout)` is a consumer that leaves, so the first receive deleted the queue, and later tests failed with "404 no queue". | An exclusive, **non**-auto-delete queue with a random name: `new Queue("test.rules." + UUID, false, true, false)`. Still removed when the test's connection closes. |
+| 2 | alert-evaluator `RabbitTopologyConfig` (**production code**) | `new Declarables(ExchangeBuilder...build())`: `build()` is generic, so with one argument the compiler chose `Declarables(Collection<?>)` and the cast failed at start-up. **alert-evaluator could not start at all**; unit tests do not build the Spring context, so only the IT could see it. | Typed local variable `DirectExchange dlx = ...build();` then `new Declarables(dlx)`. |
+| 3 | `docker-compose.acceptance.yml` | Testcontainers parses the compose files itself (SnakeYAML) and does not know Compose's `!override` / `!reset` tags. | No tags. `docker-compose.yml` publishes `"${GATEWAY_PORTS:-8080:8080}"` (same for RabbitMQ UI and Mailpit UI); the tests set `GATEWAY_PORTS=8080` = random host port. Normal `docker compose up` is unchanged. |
+| 4 | `SystemUnderTest` | A port-based wait strategy for WireMock: Testcontainers only knows ports of services registered with `withExposedService`. | Wait with Awaitility until WireMock's admin API answers. |
+| 5 | `SystemUnderTest` | `getMappedPort()` fails for the same reason. | Read the host port from the container's details (`docker inspect`): `hostPort(container, port)`. |
+
+Problems 3 to 5 were in the test set-up; once they were fixed, all 6 scenarios passed on the first full run.
+
+## 6. Known weak spots
+
 - **A small race between scenarios.** A poll cycle that started before the previous scenario's cleanup can
   still publish a reading afterwards. The next scenario uses a new user, a new rule and a new webhook path,
   so the old reading only matters if it reaches the evaluator AFTER the new rule does. The publish happens

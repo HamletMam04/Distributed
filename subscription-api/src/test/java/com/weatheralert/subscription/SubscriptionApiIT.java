@@ -7,7 +7,6 @@ import com.weatheralert.common.message.RuleChangedEvent;
 import com.weatheralert.common.messaging.MessageHeaders;
 import com.weatheralert.common.messaging.MessagingNames;
 import org.junit.jupiter.api.Test;
-import org.springframework.amqp.core.AnonymousQueue;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Message;
@@ -26,6 +25,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -58,10 +59,15 @@ class SubscriptionApiIT {
     /** Nested @TestConfiguration: picked up automatically by @SpringBootTest, adds beans for this test only. */
     @TestConfiguration
     static class TestConsumerQueue {
-        /** Server-named, exclusive, auto-delete queue: disappears when the test ends. */
+        /**
+         * Exclusive, but NOT auto-delete. ({@code AnonymousQueue} is auto-delete: RabbitMQ deletes it as soon as
+         * its last consumer leaves, and every {@code rabbitTemplate.receive(queue, timeout)} is a consumer that
+         * leaves. The first receive deleted the queue, so later tests found "no queue", 404.)
+         * Exclusive = belongs to this test's connection; RabbitMQ deletes it when that connection closes.
+         */
         @Bean
         Queue testRulesQueue() {
-            return new AnonymousQueue();
+            return new Queue("test.rules." + UUID.randomUUID(), false, true, false); // durable, exclusive, autoDelete
         }
 
         @Bean

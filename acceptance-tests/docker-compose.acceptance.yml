@@ -4,8 +4,6 @@
 #
 # (SystemUnderTest.java does exactly this through Testcontainers.) Compose MERGES the files: maps are combined
 # key by key, and values from this file win. Only what differs from the real deployment is written here.
-#
-# Needs Docker Compose 2.24.4 or newer, for the !reset and !override tags.
 
 services:
 
@@ -29,15 +27,9 @@ services:
       wiremock:
         condition: service_started
 
-  gateway:
-    ports: !override
-      - "8080"          # random host port instead of the fixed 8080: a running dev stack cannot clash
-
-  # The web UIs are not needed in tests, and their fixed host ports could clash with a running dev stack.
-  rabbitmq:
-    ports: !reset []
-  mailpit:
-    ports: !reset []
+  # The host ports of gateway, RabbitMQ UI and Mailpit UI are NOT changed here. Compose would ADD list
+  # entries, and the tags that replace lists (!override, !reset) break Testcontainers' own YAML parser.
+  # Instead SystemUnderTest sets GATEWAY_PORTS=8080 etc., which docker-compose.yml reads: random host ports.
 
 networks:
   default:

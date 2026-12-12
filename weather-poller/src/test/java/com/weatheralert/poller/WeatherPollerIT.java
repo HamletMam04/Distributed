@@ -13,7 +13,6 @@ import com.weatheralert.poller.service.PollingService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.springframework.amqp.core.AnonymousQueue;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Message;
@@ -34,6 +33,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.RabbitMQContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -81,9 +82,15 @@ class WeatherPollerIT {
 
     @TestConfiguration
     static class TestEvaluatorQueue {
+        /**
+         * Exclusive, but NOT auto-delete. ({@code AnonymousQueue} is auto-delete: RabbitMQ deletes it as soon as
+         * its last consumer leaves, and every {@code rabbitTemplate.receive(queue, timeout)} is a consumer that
+         * leaves. The first receive deleted the queue, so later tests found "no queue", 404.)
+         * Exclusive = belongs to this test's connection; RabbitMQ deletes it when that connection closes.
+         */
         @Bean
         Queue testReadingsQueue() {
-            return new AnonymousQueue();
+            return new Queue("test.readings." + UUID.randomUUID(), false, true, false); // durable, exclusive, autoDelete
         }
 
         @Bean

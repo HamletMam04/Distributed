@@ -46,7 +46,12 @@ public class RabbitTopologyConfig {
      */
     @Bean
     public Declarables deadLetterExchange() {
-        return new Declarables(ExchangeBuilder.directExchange(MessagingNames.DEAD_LETTER_EXCHANGE).durable(true).build());
+        // The typed variable is REQUIRED. ExchangeBuilder.build() is generic ("returns whatever type you need").
+        // Passed directly as the only argument, the compiler picks the constructor Declarables(Collection<?>)
+        // over Declarables(Declarable...), infers "build() returns a Collection", and the start-up fails with
+        // ClassCastException: DirectExchange cannot be cast to Collection. (Found by AlertEvaluatorIT.)
+        DirectExchange dlx = ExchangeBuilder.directExchange(MessagingNames.DEAD_LETTER_EXCHANGE).durable(true).build();
+        return new Declarables(dlx);
     }
 
     /** subscription.rules → alert-evaluator.rules (binding {@code rule.*}) + its DLQ. */

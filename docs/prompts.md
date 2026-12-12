@@ -306,3 +306,73 @@ start step 7
 - Verified: Cucumber dry run (all 26 steps bound, order 01 → 03); contract test passed against the real API;
   `mvn verify` 170 unit tests pass, 15 ITs skipped (13 need Docker, 2 opt-in).
   **The acceptance scenarios themselves have not run: no Docker on the machine.**
+
+---
+
+## #16 — 2026-12-11 — Commit Step 7
+
+**Prompt (verbatim):**
+
+```text
+commit and push
+```
+
+**Result:** committed Step 7 to `main` (`608e1ad`) and pushed to `origin`.
+
+---
+
+## #17 — 2026-12-11 — Installing Docker
+
+**Prompts (verbatim, in order):**
+
+```text
+docker command not found
+```
+
+```text
+i did this but docker still doesnt show up 
+
+brew install --cask docker     # or download it from docker.com → "Docker Desktop for Mac (Apple Silicon)"
+open -a Docker                 # first start: accept the terms; macOS asks for your password once
+```
+
+```text
+ok works now
+```
+
+**Result:** Docker Desktop installed (Homebrew cask `docker-desktop`). The first attempt failed because zsh does not
+treat `#` as a comment, so the pasted comments became extra arguments to `brew`.
+
+Then the first runs with Docker. They found and fixed five problems (details: `docs/steps/step-7-acceptance-tests.md` §5):
+- 3 integration tests: auto-delete test queues vanished after the first receive (test bug).
+- alert-evaluator could not start: `new Declarables(ExchangeBuilder...build())` picked the `Collection`
+  constructor → ClassCastException (**production bug**).
+- Acceptance set-up: Testcontainers cannot parse `!override`/`!reset` → host ports via `${..._PORTS:-default}`
+  in `docker-compose.yml`; WireMock readiness and host ports read without `withExposedService`.
+
+Final results: `mvn -B verify` 170 unit + 13 integration tests pass; `-Pacceptance` 6/6 Cucumber scenarios pass.
+
+---
+
+## #18 — 2026-12-11 — Questions during the run
+
+**Prompts (verbatim):**
+
+```text
+did it pass?
+```
+
+```text
+why isnt my docker opening?
+```
+
+```text
+its not opening
+```
+
+```text
+did the test pass?
+```
+
+**Result:** answers in the chat. Docker Desktop runs in the menu bar; its window was opened with
+`open "docker-desktop://dashboard/containers"`. The acceptance tests passed (6/6).

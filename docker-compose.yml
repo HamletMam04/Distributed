@@ -8,6 +8,9 @@
 #
 # Published to the host: ONLY the gateway (http://localhost:8080) for the APIs, plus the web UIs of
 # RabbitMQ (15672) and Mailpit (8025). The services themselves are reachable only inside the Docker network.
+# Each of these three port mappings is written as "${VAR:-host:container}". Normally VAR is not set and
+# the default applies. The acceptance tests set e.g. GATEWAY_PORTS=8080 (container port only), which makes
+# Docker choose a free host port, so a test run cannot clash with a stack you have running.
 # The other services are added in their own steps, each with its own database container.
 #
 # Start-up order is CONSUMER-FIRST (architecture.md §10): notifier → alert-evaluator → subscription-api →
@@ -26,7 +29,9 @@ services:
       RABBITMQ_DEFAULT_USER: weather
       RABBITMQ_DEFAULT_PASS: weather
     ports:
-      - "15672:15672"   # management UI → http://localhost:15672 (weather / weather)
+      # management UI → http://localhost:15672 (weather / weather).
+      # The ${VAR:-default} form lets the acceptance tests publish on a random host port instead (see below).
+      - "${RABBITMQ_UI_PORTS:-15672:15672}"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -52,7 +57,7 @@ services:
   mailpit:
     image: axllent/mailpit
     ports:
-      - "8025:8025"   # web UI → http://localhost:8025 (SMTP itself, port 1025, stays internal)
+      - "${MAILPIT_UI_PORTS:-8025:8025}"   # web UI → http://localhost:8025 (SMTP itself, port 1025, stays internal)
 
   notifier:
     build:
@@ -237,7 +242,7 @@ services:
       GATEWAY_SERVICES_ALERTEVALUATOR: http://alert-evaluator:8083
       GATEWAY_SERVICES_NOTIFIER: http://notifier:8084
     ports:
-      - "8080:8080"   # the ONLY API port on the host
+      - "${GATEWAY_PORTS:-8080:8080}"   # the ONLY API port on the host
     depends_on:
       subscription-api:
         condition: service_healthy

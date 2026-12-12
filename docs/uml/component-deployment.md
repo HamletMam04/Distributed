@@ -145,7 +145,7 @@ module (Testcontainers `ComposeContainer`, local `docker compose`):
 | adds a `wiremock` container (`wiremock/wiremock:3.13.2`) | Stubs Open-Meteo **and** acts as the webhook receiver |
 | `OPENMETEO_FORECASTBASEURL=http://wiremock:8080`, `OPENMETEO_GEOCODINGBASEURL=http://wiremock:8080` | Poller talks to WireMock instead of the Internet (dashes dropped: Spring relaxed binding) |
 | `POLLER_INTERVAL=PT2S`, `POLLER_INITIALDELAY=PT2S` | Fast poll cycles so the scenarios finish quickly |
-| `gateway` and `wiremock` on **random** host ports; RabbitMQ/Mailpit UIs not published | Tests ask Docker for the port; no clash with a running dev stack |
+| `gateway`, RabbitMQ UI and Mailpit UI on **random** host ports (env `GATEWAY_PORTS=8080` etc., read by `docker-compose.yml`); `wiremock` too | Tests ask Docker for the port; no clash with a running dev stack |
 | network `weather-acceptance-net` | Separate from the dev stack's `weather-net` |
 
 ```mermaid
